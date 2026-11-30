@@ -8,10 +8,8 @@ import {
     Platform,
     TouchableOpacity,
     LayoutAnimation,
-    useWindowDimensions,
 } from "react-native";
 import {useTheme} from "react-native-paper";
-import {SCREEN_SIZE} from "../../../Common/Constants";
 import DrawerHeader from "../../CommonComponents/DrawerHeader";
 import {useSelector} from "react-redux";
 import {RootState} from "../../../API/Redux/Store";
@@ -43,7 +41,7 @@ const Header: React.FC<{hours: number, goodExcuse: number}> = (props) => {
     )
 }
 
-const SkipCard: React.FC<{length: number, item: SkippedClass, index: number, cellWidth: number, cellMargin: number}> = (props) => {
+const SkipCard: React.FC<{item: SkippedClass}> = (props) => {
     const [showLessonType, setShowLessonType] = useState(false)
     const [showCreatorTime, setShowCreatorTime] = useState(false)
     const [showEditorTime, setShowEditorTime] = useState(false)
@@ -56,30 +54,30 @@ const SkipCard: React.FC<{length: number, item: SkippedClass, index: number, cel
         lessonTypeColor = colors.accent
     }
     return (
-        <View style={{alignItems: 'center', justifyContent: 'space-evenly', minHeight: SCREEN_SIZE.height * .225, marginVertical: props.cellMargin, marginLeft: props.index % 3 == 0 ? props.cellMargin : 0, marginRight: props.cellMargin, borderRadius: 8, width: props.cellWidth, backgroundColor: colors.background}}>
+        <View style={{alignItems: 'center', justifyContent: 'space-evenly', minHeight: 160, paddingVertical: 6, marginVertical: 4, borderRadius: 8, width: '31%', backgroundColor: colors.background}}>
             <Text style={{paddingTop: 2, color: withOpacity(colors.text, 60)}}>{props.item.lessonIndex}</Text>
             <TouchableOpacity onPress={()=>{
                 LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
                 setShowLessonType(p=>!p)
-            }} style={{ width: '90%', minHeight: SCREEN_SIZE.height * .04, alignItems: 'center', justifyContent: 'center', borderRadius: 5, backgroundColor: withOpacity(colors.surface, 60)}}>
+            }} style={{ width: '90%', minHeight: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 5, backgroundColor: withOpacity(colors.surface, 60)}}>
                 <Text numberOfLines={1} adjustsFontSizeToFit style={{width: '100%', textAlign: 'center', color: showLessonType ? lessonTypeColor : colors.text}}>{showLessonType ? props.item.lessonType : LessonIndexToTime(props.item.lessonIndex)}</Text>
             </TouchableOpacity>
-            <View style={{width: '90%',  height: SCREEN_SIZE.height * .04, marginTop: 2.5, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: props.item.goodExcuse ? colors.marks["5"] : colors.notification}}>
-                <Text style={{ color: colors.text}}>{props.item.date}</Text>
+            <View style={{width: '90%', minHeight: 30, marginTop: 3, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: props.item.goodExcuse ? colors.marks["5"] : colors.notification}}>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={{color: colors.text}}>{props.item.date}</Text>
             </View>
             <TouchableOpacity onPress={()=>{
                 LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
                 setShowCreatorTime(p=>!p)
-            }} style={{width: '90%', justifyContent: 'space-evenly', minHeight: SCREEN_SIZE.height * .05375, marginTop: 2.5, alignItems: 'center', borderRadius: 5, backgroundColor: withOpacity(colors.surface, 60)}}>
+            }} style={{width: '90%', justifyContent: 'space-evenly', minHeight: 44, marginTop: 3, alignItems: 'center', borderRadius: 5, backgroundColor: withOpacity(colors.surface, 60)}}>
                 <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 12, paddingVertical: 2, color: withOpacity(colors.text, 60)}}>{showCreatorTime ? props.item.createdBy.time.split(':')[0].length == 1 ? '0' + props.item.createdBy.time : props.item.createdBy.time : 'Создал(-a)'}</Text>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={{ paddingHorizontal: 2, paddingVertical: 2, color: withOpacity(colors.text, 60)}}>{showCreatorTime ? props.item.createdBy.date : props.item.createdBy.name}</Text>
+                <Text style={{textAlign: 'center', paddingHorizontal: 2, paddingVertical: 2, color: withOpacity(colors.text, 60)}}>{showCreatorTime ? props.item.createdBy.date : props.item.createdBy.name}</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={()=>{
                 LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
                 setShowEditorTime(p=>!p)
-            }} style={{width: '90%', justifyContent: 'space-evenly', marginBottom: 2.5, minHeight: SCREEN_SIZE.height * .05375, marginTop: 2.5, alignItems: 'center', borderRadius: 5, backgroundColor: withOpacity(colors.surface, 60)}}>
+            }} style={{width: '90%', justifyContent: 'space-evenly', minHeight: 44, marginTop: 3, alignItems: 'center', borderRadius: 5, backgroundColor: withOpacity(colors.surface, 60)}}>
                 <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 12, paddingVertical: 2, color: withOpacity(colors.text, 60)}}>{showEditorTime ? props.item.lastChangeBy.time.split(':')[0].length == 1 ? '0' + props.item.lastChangeBy.time : props.item.lastChangeBy.time : 'Изменил(-a)'}</Text>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={{ paddingHorizontal: 2, paddingVertical: 2, color: withOpacity(colors.text, 60)}}>{showEditorTime ? props.item.lastChangeBy.date : props.item.lastChangeBy.name}</Text>
+                <Text style={{textAlign: 'center', paddingHorizontal: 2, paddingVertical: 2, color: withOpacity(colors.text, 60)}}>{showEditorTime ? props.item.lastChangeBy.date : props.item.lastChangeBy.name}</Text>
             </TouchableOpacity>
         </View>
     )
@@ -87,11 +85,7 @@ const SkipCard: React.FC<{length: number, item: SkippedClass, index: number, cel
 
 const Card: React.FC<{expandedCardIndex: number, onExpand:(index: number)=>void, item: SkippedClass[], index: number}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
-    const {width} = useWindowDimensions()
-    const cardWidth = width * .9
-    const skipCardMargin = width * .015
-    const skipCardWidth = (cardWidth - skipCardMargin * 4) / 3
-    const HoursToggle = () => (
+    const renderHoursToggle = () => (
         <TouchableOpacity
             style={{width: 76, flexShrink: 0, alignSelf: 'stretch', minHeight: 48, marginLeft: 8, alignItems: 'center', justifyContent: 'center'}}
             onPress={props.onExpand.bind(this, props.index)}
@@ -102,42 +96,36 @@ const Card: React.FC<{expandedCardIndex: number, onExpand:(index: number)=>void,
             </View>
         </TouchableOpacity>
     )
-    const Collapsed = () => (
-        <View style={{width: cardWidth, flexDirection: 'row', alignItems: 'center', minHeight: 54, padding: 4, borderRadius: 5, alignSelf: 'center', backgroundColor: colors.surface}}>
+    const renderCollapsed = () => (
+        <View style={{width: '92%', maxWidth: 780, flexDirection: 'row', alignItems: 'center', minHeight: 54, padding: 4, borderRadius: 5, alignSelf: 'center', backgroundColor: colors.surface}}>
             <View style={{flex: 1, minWidth: 0, minHeight: 42, justifyContent: 'center', alignItems: 'center', borderRadius: 5, backgroundColor: colors.primary}}>
                 <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{textAlign: 'center', width: '100%', paddingHorizontal: 8, color: colors.text}}>{props.item[0].lesson}</Text>
             </View>
-            <HoursToggle/>
+            {renderHoursToggle()}
         </View>
     )
-    const Expanded = () => (
-        <View style={{width: cardWidth, alignItems: 'flex-start', flexDirection: 'column', borderRadius: 5, alignSelf: 'center', minHeight: 90, backgroundColor: colors.surface}}>
+    const renderExpanded = () => (
+        <View style={{width: '92%', maxWidth: 780, alignItems: 'flex-start', flexDirection: 'column', borderRadius: 5, alignSelf: 'center', minHeight: 90, backgroundColor: colors.surface}}>
             <View style={{flexDirection: 'row', width: '100%', minHeight: 54, padding: 4, alignItems: 'center'}}>
                 <View style={{flex: 1, minWidth: 0, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 5, backgroundColor: props.item.length >= 40 ? withOpacity(colors.notification, 80) : colors.primary}}>
                     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{width: '100%', paddingHorizontal: 8, textAlign: 'center', color: colors.text}}>{props.item[0].lesson}</Text>
                 </View>
-                <HoursToggle/>
+                {renderHoursToggle()}
             </View>
             <View style={{width: '100%'}}>
                 <FlatList
                     scrollEnabled={false}
                     style={{width: '100%'}}
-                    contentContainerStyle={{alignItems: 'center', width: '100%'}}
+                    columnWrapperStyle={{width: '100%', gap: 6, paddingHorizontal: 4}}
                     numColumns={3}
                     data={props.item}
-                    renderItem={({item, index}:{item: SkippedClass, index: number})=><SkipCard length={props.item.length} item={item} index={index} cellWidth={skipCardWidth} cellMargin={skipCardMargin}/>}
+                    renderItem={({item}: {item: SkippedClass}) => <SkipCard item={item}/>}
                 />
             </View>
         </View>
     )
 
-    return (
-        <Fragment>
-            {
-                props.expandedCardIndex == props.index ? <Expanded/> : <Collapsed/>
-            }
-        </Fragment>
-    )
+    return props.expandedCardIndex === props.index ? renderExpanded() : renderCollapsed()
 }
 
 const SkippedClassesScreen: React.FC = () => {
@@ -175,7 +163,7 @@ const SkippedClassesScreen: React.FC = () => {
         return (
                 <FlatList
                     style={{width: '100%'}}
-                    contentContainerStyle={{alignItems: 'center', paddingBottom: 20 + stickyReservedHeight}}
+                    contentContainerStyle={{paddingBottom: 20 + stickyReservedHeight}}
                     data={skippedClasses}
                     renderItem={({item, index}: {item: SkippedClass[], index: number})=>(
                         <Card expandedCardIndex={expanded} onExpand={onExpand.bind(this)} item={item} index={index}/>

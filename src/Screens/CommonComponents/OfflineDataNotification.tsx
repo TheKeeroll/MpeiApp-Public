@@ -1,7 +1,6 @@
 import React, {Fragment, useState} from "react";
 import {useTheme} from "react-native-paper";
 import {LayoutAnimation, StyleSheet, Text, TouchableOpacity, View} from "react-native";
-import {SCREEN_SIZE} from "../../Common/Constants";
 import {CustomTheme} from "../../Themes/Themes.ts";
 
 
@@ -61,10 +60,13 @@ const OfflineDataNotification: React.FC<OfflineDataNotificationProps> = ({onRetr
 
 const Styles = StyleSheet.create({
     main:{
-        width: SCREEN_SIZE.width * .8,
+        width: '90%',
+        maxWidth: 620,
+        alignSelf: 'center',
         minHeight: 50,
         borderRadius: 20,
         marginTop: 20,
+        padding: 8,
         justifyContent: 'center',
         alignItems: "center"
     }

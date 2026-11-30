@@ -3,7 +3,6 @@ import {FlatList, StyleSheet, Text, View} from "react-native";
 import LoadingScreen from "../../LoadingScreen/LoadingScreen";
 import {useTheme} from "react-native-paper";
 import {BARSReport} from "../../../API/DataTypes";
-import {SCREEN_SIZE} from "../../../Common/Constants";
 import {useSelector} from "react-redux";
 import {RootState} from "../../../API/Redux/Store";
 import DrawerHeader from "../../CommonComponents/DrawerHeader";
@@ -64,7 +63,6 @@ const ReportsScreen: React.FC = () => {
     const onLoad = (offline: boolean) => (
         <FlatList
             style={{width: '100%'}}
-            contentContainerStyle={{alignItems: 'center'}}
             onScroll={promo.refreshVisibility}
             scrollEventThrottle={16}
             onContentSizeChange={promo.refreshVisibility}
@@ -115,7 +113,9 @@ const Styles = StyleSheet.create({
         justifyContent: 'flex-start'
     },
     wrapper:{
-        width: SCREEN_SIZE.width * .95,
+        width: '95%',
+        maxWidth: 780,
+        alignSelf: 'center',
         minHeight: 40,
         borderRadius: 5
     },
