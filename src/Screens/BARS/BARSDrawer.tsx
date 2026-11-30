@@ -8,7 +8,8 @@ import { Text, TouchableOpacity, View} from "react-native";
 import { DrawerActions, getFocusedRouteNameFromRoute } from "@react-navigation/native";
 import BARSAPI from "../../Common/Globals";
 import { CapitalizeFirstChar } from "../../Common/Globals";
-import { SCREEN_SIZE } from "../../Common/Constants";
+import {getDisciplineStatus} from "../../API/AcademicStatus";
+import {useAcademicStatus} from "./useAcademicStatus";
 import EIcon from "@react-native-vector-icons/entypo/static";
 import ADIcon from "@react-native-vector-icons/ant-design/static";
 import FAIcon from "@react-native-vector-icons/fontawesome/static";
@@ -118,7 +119,7 @@ const DrawerHeader: React.FC = () => {
     }
 
     return (
-        <View style={{width: '90%', alignSelf: 'center', borderRadius: 5, marginTop: 10, minHeight: SCREEN_SIZE.height * .005, backgroundColor: colors.surface}}>
+        <View style={{width: '90%', alignSelf: 'center', borderRadius: 5, marginTop: 10, backgroundColor: colors.surface}}>
             <View style={{width: '100%', padding: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start'}}>
                 <View style={{flex: 0.99, minWidth: 0, flexShrink: 1}}>
                     <View style={{width: '100%', flexDirection: 'row'}}>
@@ -342,52 +343,9 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
     }
 
     const marks = useSelector((state: RootState)=>state.MarkTable)
-    let currentDebtsCounter = 0
-    if (marks.status != 'LOADING'){
-        try {
-            for (let l = 0; l <= (marks.data!.disciplines.length - 1); l++) {
-                let passUpUntil = marks.data!.disciplines[l].passUpUntil
-                if (!passUpUntil) continue
-                let closeBARSDate = convertDate(passUpUntil.split('\n')[0].trim())
-                if (((todayDate >= closeBARSDate) || ((closeBARSDate.toString() == "Invalid Date") && (todayDate >= new Date(todayDate.getFullYear(), todayDate.getMonth() == 11 ? 11 : 5, todayDate.getMonth() == 11 ? 23 : 5)))) && !(passUpUntil.split('\n')[0].trim() == '-' && (todayDate.getMonth() == 7 || todayDate.getMonth() == 1 ))) {
-                    let breaker = false
-                    for (let i = 0; i < marks.data!.disciplines[l].kms.length; i++) {
-                        for (let j = 0; j < marks.data!.disciplines[l].kms[i].marks.length; j++) {
-                            if (parseInt(marks.data!.disciplines[l].kms[i].marks[j].mark) <= 2 || isNaN(parseInt(marks.data!.disciplines[l].kms[i].marks[j].mark))) {
-                                if (marks.data!.disciplines[l].kms[i].marks[j].type == 'CURRENT') {
-                                    try {
-                                        if (marks.data!.disciplines[l].kms[i].marks[j + 1].type == 'NOT_TAKEN_INTO_ACCOUNT' || marks.data!.disciplines[l].kms[i].marks[j + 1].type == 'RETAKE') {
-                                            if (parseInt(marks.data!.disciplines[l].kms[i].marks[j + 1].mark) <= 2 || isNaN(parseInt(marks.data!.disciplines[l].kms[i].marks[j + 1].mark))) {
-                                                try {
-                                                    if (parseInt(marks.data!.disciplines[l].kms[i].marks[j + 2].mark) <= 2 || isNaN(parseInt(marks.data!.disciplines[l].kms[i].marks[j + 2].mark))) {
-                                                        currentDebtsCounter++
-                                                        breaker = true
-                                                        break
-                                                    }
-
-                                                } catch (e: any) {
-                                                    currentDebtsCounter++
-                                                    breaker = true
-                                                    break
-                                                }
-                                            }
-                                        }
-                                    } catch (e: any) {
-                                        currentDebtsCounter++
-                                        breaker = true
-                                        break
-                                    }
-                                }
-                            }
-                        }
-                        if (breaker) break
-                    }
-                }
-            }
-        } catch (e:any){
-            console.warn('Drawer, currentDebtsCounter - ' + e.toString())
-        }
-    }
+    const academic = useAcademicStatus(marks.data)
+    const currentDebtsCounter = marks.data?.disciplines.filter(discipline =>
+        getDisciplineStatus(discipline, academic)?.kind === 'debt').length ?? 0
     const additional = useSelector((state: RootState)=>state.AdditionalData)
     let _finalMarkAvailabilityCounter = 0
     if (additional.status != 'LOADING'){

@@ -1,13 +1,11 @@
-import React, { Fragment, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
     FlatList,
-    Platform,
     StyleSheet,
     Text,
     TouchableOpacity,
     View,
 } from "react-native";
-import { SCREEN_SIZE, URLS } from "../../../Common/Constants";
 import { AdditionalData, BARSDiscipline, Mark } from "../../../API/DataTypes";
 import { AverageScoreToColor, MarkToColor, withOpacity, CustomTheme } from "../../../Themes/Themes";
 import { createStackNavigator } from "@react-navigation/stack";
@@ -25,17 +23,23 @@ import Moment from "moment";
 import OfflineDataNotification from "../../CommonComponents/OfflineDataNotification";
 import parse from "node-html-parser";
 import { updateAdditionalData } from "../../../API/Redux/Slices";
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { APP_CONFIG } from "../../../Common/Config.ts";
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {useDeferredInlineAd} from "../../../Ads/useDeferredInlineAd";
 import {YANDEX_INLINE_AD_PLACEMENTS} from "../../../Ads/AdPlacements";
 
-const Stack = createStackNavigator()
+import {getDisciplineStatus, getStudyWeekLabel, type AcademicPhase, type AcademicStatus} from "../../../API/AcademicStatus";
+import {useAcademicStatus} from "../useAcademicStatus";
 
-let weekDemonstration = "";
-let closeBARSDate = new Date(3000, 4, 21);
-let weekDColor = "#DDDDE0";
-let sessionStarted = false;
+const Stack = createStackNavigator()
+const phaseLabels: Record<AcademicPhase, string> = {
+    creditWeek: 'Зачётная неделя', session: 'Сессия', sessionEnded: 'Сессия завершилась',
+}
+const disciplineStatusLabels = {
+    consent: 'Предоставлено согласие на получение оценки ПА!',
+    passed: 'ДИСЦИПЛИНА СДАНА',
+    allKms: 'Все КМ сданы',
+    debt: 'Долг!',
+}
 
 let finalMarkAvailabilityCounter = 0
 
@@ -85,89 +89,25 @@ export function convertDate(d: string)
     return new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
 }
 
-const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: number}> =
+const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, academic: AcademicStatus}> =
     (props) => {
     const marks = useSelector((state: RootState)=>state.MarkTable)
     const {colors} = useTheme<CustomTheme>()
     const {dark} = useTheme()
-    const GetMainMark = () => {
-        const lastResultMark = props.discipline.resultMarks[props.discipline.resultMarks.length - 1]
-        const m = lastResultMark ? lastResultMark.mark : undefined
-        //console.log(m == '-' ? props.discipline.sredBall : typeof m == 'undefined' ? '-' : m)
-        //if(APP_CONFIG.TEST_MODE) return '-'
-        return m == '-' ? (props.discipline.sredBall ?? '-') : (typeof m == 'undefined' ? '-' : m)
-
-    }
-    if (props.discipline.passUpUntil) {
-        closeBARSDate = convertDate(props.discipline.passUpUntil.split('\n')[0].trim())
-    }
-    let todayDate= convertDate(new Date().getDDMMYY())
-
-    const [discipleTextColor, setDiscipleTextColor] = useState<string>('#FFFFFF')
-    const [discipleText, setDiscipleText] = useState<string>('')
-    const [discipleTextSwitcher, setdiscipleTextSwitcher] = useState<boolean>(false)
-
-    let _discipleText = GetMainMark().includes(',') ? ('Сдать до ' + props.discipline.passUpUntil.split('\n')[0].trim()) : 'Все КМ сданы'
-    if (GetMainMark().includes(',')){
-    }else if (GetMainMark().includes('5') || GetMainMark().includes('4') || GetMainMark().includes('3')){
-        _discipleText = 'ДИСЦИПЛИНА СДАНА'
-    } else _discipleText = 'Сдать до ' + props.discipline.passUpUntil.split('\n')[0].trim()
-    if (_discipleText.includes('-')) _discipleText = ' '
-    let _discipleTextColor = (_discipleText.includes('Все КМ') || _discipleText.includes('СДАНА')) ? colors.accent : (todayDate >= new Date(closeBARSDate.getFullYear(), (closeBARSDate.getDate() - 7) > 0 ? closeBARSDate.getMonth() : (closeBARSDate.getMonth() - 1),(closeBARSDate.getDate() - 7) > 0 ? (closeBARSDate.getDate() - 7) : 26 )) ? colors.warning : colors.text
-    let typeColor : string
-    let _type = props.discipline.debt ? 'Долг' : (props.discipline.examType ? props.discipline.examType.charAt(0).toUpperCase() + props.discipline.examType.slice(1) : '')
-    if (_type.includes('без оценки')) typeColor = colors.accent
-    else if (_type.includes('с оценкой')) typeColor = colors.warning
-    else if (_type.includes('Долг')) typeColor = colors.highlight
-    else typeColor = colors.error
-    if (props.discipline.examMarks[0]?.mark?.includes('П')) {
-
-        _discipleText = 'Предоставлено согласие на получение оценки ПА!'
-        _discipleTextColor = colors.accent
-
-    } else if (((todayDate >= closeBARSDate) || ((closeBARSDate.toString() == "Invalid Date") && (todayDate >= new Date(todayDate.getFullYear(), todayDate.getMonth() == 11 ? 11 : 5, todayDate.getMonth() == 11 ? 23 : 5)))) && !(_discipleText == ' ' && (todayDate.getMonth() == 7 || todayDate.getMonth() == 1 ))){
-        if ((GetMainMark().includes('5') || GetMainMark().includes('4') || GetMainMark().includes('3')) && !(GetMainMark().includes(','))){
-            _discipleText = 'ДИСЦИПЛИНА СДАНА'
-        } else _discipleText = 'Все КМ сданы'
-        _discipleTextColor = colors.accent
-        let breaker = false
-         for (let i = 0; i < props.discipline.kms.length; i++){
-             // console.log(props.discipline.kms[i])
-             for (let j = 0; j < props.discipline.kms[i].marks.length; j++){
-                 // console.log(props.discipline.kms[i].marks[j].mark)
-                 if (parseInt(props.discipline.kms[i].marks[j].mark) <= 2 || isNaN(parseInt(props.discipline.kms[i].marks[j].mark))){
-                     if (props.discipline.kms[i].marks[j].type == 'CURRENT'){
-                         try {
-                             if (props.discipline.kms[i].marks[j+1].type == 'NOT_TAKEN_INTO_ACCOUNT' || props.discipline.kms[i].marks[j+1].type == 'RETAKE'){
-                                 if (parseInt(props.discipline.kms[i].marks[j+1].mark) <= 2 || isNaN(parseInt(props.discipline.kms[i].marks[j+1].mark))){
-                                     try {
-                                         if (parseInt(props.discipline.kms[i].marks[j+2].mark) <= 2 || isNaN(parseInt(props.discipline.kms[i].marks[j+2].mark))){
-                                             _discipleText = 'Долг !'
-                                             _discipleTextColor = colors.error
-                                             breaker = true
-                                             break
-                                         }
-
-                                     }catch (e: any){
-                                         _discipleText = 'Долг !'
-                                         _discipleTextColor = colors.error
-                                         breaker = true
-                                         break
-                                     }
-                                 }
-                             }
-                         }catch (e: any){
-                             _discipleText = 'Долг !'
-                             _discipleTextColor = colors.error
-                             breaker = true
-                             break
-                         }
-                     }
-                 }
-             }
-             if (breaker) break
-         }
-    }
+    const results = props.discipline.resultMarks
+    const lastMark = results[results.length - 1]?.mark
+    const mainMark = lastMark && lastMark !== '-' ? lastMark : props.discipline.sredBall || '-'
+    const [autoMarkMessage, setAutoMarkMessage] = useState('')
+    const status = getDisciplineStatus(props.discipline, props.academic)
+    const statusLabel = status?.kind === 'deadline' ? 'Сдать до ' + status.date
+        : status && disciplineStatusLabels[status.kind]
+    const statusColor = status?.kind === 'debt' ? colors.error
+        : status?.kind === 'deadline' ? (status.near ? colors.warning : colors.text)
+        : colors.accent
+    const type = props.discipline.debt ? 'Долг' : props.discipline.examType
+    const typeColor = type.includes('без оценки') ? colors.accent
+        : type.includes('с оценкой') ? colors.warning
+        : props.discipline.debt ? colors.highlight : colors.error
 
     useEffect(() => {
         let cancelled = false
@@ -176,13 +116,9 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: 
                 const finalMarkCheckRes = await CheckFinalMarkAvailability(props.discipline.examAutoId)
                 if (cancelled || BARSAPI.LoginState !== 'LOGGED_IN') return
                 if (!finalMarkCheckRes.includes('NO CONDITIONS')) {
-                    setDiscipleTextColor('#33FFFF')
-                    if (!finalMarkCheckRes.includes('NO')){
-                        setDiscipleText('До '+ finalMarkCheckRes + ' доступно согласие на оценку ПА!')
-                    } else {
-                        setDiscipleText('Доступно согласие на оценку ПА!')
-                    }
-                    setdiscipleTextSwitcher(true)
+                    setAutoMarkMessage(finalMarkCheckRes.includes('NO')
+                        ? 'Доступно согласие на оценку ПА!'
+                        : 'До ' + finalMarkCheckRes + ' доступно согласие на оценку ПА!')
                     finalMarkAvailabilityCounter++
                     let add: AdditionalData = {
                         finalMarkAvailabilityCounter: finalMarkAvailabilityCounter
@@ -203,24 +139,15 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: 
             <View style={[Styles.disciplineView, {backgroundColor: colors.surface}]}>
                 {/* Левая часть */}
                 <View style={Styles.infoWrapper}>
-                    <Text
-                        numberOfLines={2}
-                        style={[
-                            Styles.passUpText,
-                            {
-                                color: withOpacity(
-                                    discipleTextSwitcher ? discipleTextColor : _discipleTextColor,
-                                    80,
-                                ),
-                                fontWeight: discipleTextSwitcher ? 'bold' : 'normal',
-                            },
-                        ]}>
-                        {props.discipline.debt
-                            ? ''
-                            : discipleTextSwitcher
-                                ? discipleText
-                                : _discipleText}
-                    </Text>
+                    {!props.discipline.debt && (autoMarkMessage || statusLabel) && <Text style={[
+                        Styles.passUpText,
+                        {
+                            color: withOpacity(autoMarkMessage ? '#33FFFF' : statusColor, 80),
+                            fontWeight: autoMarkMessage ? 'bold' : 'normal',
+                        },
+                    ]}>
+                        {autoMarkMessage || statusLabel}
+                    </Text>}
 
                     <View style={[Styles.disciplineNameView, {backgroundColor: colors.primary}]}>
                         <TouchableOpacity
@@ -228,8 +155,6 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: 
                                 props.navigation.navigate('detailedMarks', props.discipline)
                             }>
                             <Text
-                                adjustsFontSizeToFit
-                                numberOfLines={2}
                                 style={{color: colors.text}}>
                                 {props.discipline.name}
                             </Text>
@@ -244,8 +169,6 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: 
                                 {backgroundColor: colors.primary, flex: 1},
                             ]}>
                             <Text
-                                adjustsFontSizeToFit
-                                numberOfLines={3}
                                 style={{color: colors.textUnderline, textAlign: 'center'}}>
                                 {props.discipline.teacher.name.length
                                     ? props.discipline.teacher.name?.includes('руководитель')
@@ -265,7 +188,7 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: 
                                     flex: 1,
                                     maxWidth: '48%',
                                     backgroundColor: props.discipline.debt
-                                        ? MarkToColor(GetMainMark(), dark)
+                                        ? MarkToColor(mainMark, dark)
                                         : colors.primary,
                                 },
                             ]}>
@@ -297,7 +220,7 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: 
                             color: withOpacity(colors.text, 90),
                             // marginBottom: 4,
                         }}>
-                        {GetMainMark().includes(',') ? 'Балл' : 'Итог'}
+                        {mainMark.includes(',') ? 'Балл' : 'Итог'}
                     </Text>
 
                     <View
@@ -305,15 +228,15 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: 
                             Styles.markColorView,
                             {
                                 backgroundColor: withOpacity(
-                                    GetMainMark().includes(',')
-                                        ? AverageScoreToColor(GetMainMark())
-                                        : MarkToColor(GetMainMark(), dark),
+                                    mainMark.includes(',')
+                                        ? AverageScoreToColor(mainMark)
+                                        : MarkToColor(mainMark, dark),
                                     80,
                                 ),
                             },
                         ]}>
                         <Text style={[Styles.mainMarkText, {color: withOpacity(colors.text, 90)}]}>
-                            {GetMainMark()}
+                            {mainMark}
                         </Text>
                     </View>
 
@@ -325,7 +248,7 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, index: 
                                     Styles.markDot,
                                     {
                                         backgroundColor: MarkToColor(
-                                            SortMarksByDate(v.marks)[v.marks.length - 1].mark,
+                                            SortMarksByDate(v.marks)[v.marks.length - 1]?.mark ?? '-',
                                             dark,
                                         ),
                                     },
@@ -344,9 +267,11 @@ const Body: React.FC<{navigation: any}> = (props)=>{
     const {colors} = useTheme<CustomTheme>()
     const [refreshing, setRefreshing] = useState(false)
     const inlineAd = useDeferredInlineAd(YANDEX_INLINE_AD_PLACEMENTS.marks)
-    if (!sessionStarted){
-        weekDColor = colors.text
-    }
+    const academic = useAcademicStatus(marks.data)
+    const weekLabel = academic.phase ? phaseLabels[academic.phase] : getStudyWeekLabel(BARSAPI.Week)
+    const weekColor = academic.phase === 'creditWeek' ? colors.warning
+        : academic.phase === 'session' ? colors.error
+        : academic.phase === 'sessionEnded' ? colors.accent : colors.text
     useEffect(() => {
         if (marks.status !== "OFFLINE" && !BARSAPI.TestMode) {
             BARSAPI.FetchMarkTable(BARSAPI.CurrentData.availableSemesters?.[0]?.id)
@@ -360,50 +285,6 @@ const Body: React.FC<{navigation: any}> = (props)=>{
         case "FAILED": return <FetchFailed onRetry={() => { void BARSAPI.RetryDataSection('marks') }}/>
         case "OFFLINE":
         case "LOADED":
-            let weekDemoModified = false
-            try {
-                let todayDate = convertDate(new Date().getDDMMYY())
-                if ((todayDate >= closeBARSDate) || ((closeBARSDate.toString() == "Invalid Date") && (todayDate >= new Date(todayDate.getFullYear(), todayDate.getMonth() == 11 ? 11 : 5, todayDate.getMonth() == 11 ? 23 : 5)))){
-                    let sessionDate : Date
-                    if (closeBARSDate.toString() == "Invalid Date"){
-                        sessionDate = new Date(todayDate.getFullYear(), todayDate.getMonth() == 11 ? 11 : (todayDate.getMonth() == 0 ? 0 : 5), todayDate.getMonth() == 11 ? 31 : (todayDate.getMonth() == 0 ? 1 : 12))
-                        console.warn('Invalid closeBARSDate! sessionDate assigned forcibly!')
-                    }else {
-                        sessionDate = new Date(closeBARSDate.getFullYear(), closeBARSDate.getMonth(), (closeBARSDate.getDate() + 7) > 31 ? 31 : (closeBARSDate.getDate() + 7) )
-                    }
-
-                    console.warn('session: ' + sessionDate.getDDMMYY());
-                    let vacationsDate: Date
-                    if (todayDate.getMonth() == 11){
-                        vacationsDate = convertDate('01.02.' + (new Date().getFullYear() + 1).toString().substring(-2))
-                    }
-                    else if(todayDate.getMonth() < 2){
-                        vacationsDate = convertDate('01.02.' + (new Date().getFullYear()).toString().substring(-2))
-                    }
-                    else {
-                        vacationsDate = convertDate('04.07.' + new Date().getFullYear().toString().substring(-2))
-                    }
-                    console.warn('vacations: ' + vacationsDate.getDDMMYY());
-                    if (todayDate >= vacationsDate){
-                        weekDemonstration = 'Сессия завершилась'
-                        weekDColor = colors.accent
-                        sessionStarted = false
-                    }
-                    else if (todayDate >= sessionDate){
-                        weekDemonstration = 'Сессия'
-                        weekDColor = colors.error
-                        sessionStarted = true
-                        console.warn('session started!');
-                    }
-                    else if (!sessionStarted) {
-                        weekDemonstration = 'Зачётная неделя'
-                        weekDColor = colors.warning
-                    }
-                    weekDemoModified = true
-                }
-            }catch (e){
-                console.warn("close bars Date failed: " + e);
-            }
             return (
             <View ref={inlineAd.viewportRef} collapsable={false} onLayout={inlineAd.onViewportLayout} style={Styles.listWrapper}>
                 <FlatList
@@ -421,24 +302,15 @@ const Body: React.FC<{navigation: any}> = (props)=>{
                     }}
 
                     data={BARSAPI.Debts.length ? BARSAPI.Debts.concat(marks.data!.disciplines) : marks.data!.disciplines}
-                    renderItem={({item, index}: {item:BARSDiscipline, index: number})=>
-                        <Discipline {...props} discipline={item} index={index}/>}
-                    contentContainerStyle={{alignItems: 'center'}}
+                    renderItem={({item}: {item: BARSDiscipline}) =>
+                        <Discipline {...props} discipline={item} academic={academic}/>}
                     ItemSeparatorComponent={()=><View style={{height: 20}}/> }
-                    ListHeaderComponent={()=>
+                    ListHeaderComponent={
                         <View style={{alignItems: 'center', justifyContent: 'center'}}>
-                            {(marks.status == 'OFFLINE') && <OfflineDataNotification onRetry={() => { void BARSAPI.RetryDataSection('marks') }}/>}
-                            <View style={Styles.weekView}>
-                                <Text
-                                    numberOfLines={1}
-                                    adjustsFontSizeToFit
-                                    style={[
-                                        Styles.weekViewText,
-                                        {color: weekDColor}
-                                    ]}>
-                                    {weekDemoModified ? weekDemonstration : (BARSAPI.Week == '-' ? " " : BARSAPI.Week + ' неделя')}
-                                </Text>
-                            </View>
+                            {marks.status === 'OFFLINE' && <OfflineDataNotification onRetry={() => { void BARSAPI.RetryDataSection('marks') }}/>}
+                            {weekLabel && <View style={Styles.weekView}>
+                                <Text style={[Styles.weekViewText, {color: weekColor}]}>{weekLabel}</Text>
+                            </View>}
                         </View>
                     }
                     ListFooterComponentStyle={{width: '100%', alignSelf: 'stretch'}}
@@ -492,10 +364,10 @@ const Styles = StyleSheet.create({
     },
     listWrapper:{
         width: '100%',
-        height: Platform.OS == 'android' ? '90%' : '95%'
+        flex: 1
     },
     weekView:{
-        height: 50,
+        paddingVertical: 12,
         width: '100%',
         alignItems: 'center',
         justifyContent: 'center'
@@ -506,7 +378,9 @@ const Styles = StyleSheet.create({
     },
     disciplineView: {
         flexDirection: 'row',
-        width: SCREEN_SIZE.width * 0.9,
+        width: '92%',
+        maxWidth: 780,
+        alignSelf: 'center',
         borderRadius: 7,
         padding: 8,
         marginVertical: 6, // добавил разделитель между карточками
@@ -528,7 +402,7 @@ const Styles = StyleSheet.create({
         marginBottom: '2%',
         width: '98%',
         // marginLeft: '2%',
-        minHeight: SCREEN_SIZE.height * .05,
+        minHeight: 40,
         padding: '2%',
         borderRadius: 5,
         marginLeft: '1%'
@@ -573,7 +447,7 @@ const Styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         flexWrap: 'wrap',
-        height: SCREEN_SIZE.height * .02
+        minHeight: 12
     },
     markDot:{
         alignSelf: 'center',
