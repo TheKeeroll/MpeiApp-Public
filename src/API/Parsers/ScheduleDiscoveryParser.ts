@@ -1,4 +1,5 @@
 import type {ScheduleRequestType, ScheduleTarget} from '../DataTypes';
+import {normalizeTeacherName} from './TeacherName';
 
 export type ScheduleCandidate = ScheduleTarget & {label: string};
 export const SCHEDULE_REQUEST_TYPES: readonly ScheduleRequestType[] = ['group', 'auditorium', 'person'];
@@ -22,9 +23,10 @@ export const parseScheduleDiscovery = (value: unknown, type: ScheduleRequestType
     if (!row || row.type !== type || typeof row.label !== 'string' || !row.label.trim()
       || !['number', 'string'].includes(typeof row.id) || !/^[1-9]\d*$/.test(String(row.id))) continue;
     const id = String(row.id);
-    if (seen.has(id)) continue;
+    const label = type === 'person' ? normalizeTeacherName(row.label) : row.label.trim();
+    if (!label || seen.has(id)) continue;
     seen.add(id);
-    result.push({id, type, label: row.label.trim()});
+    result.push({id, type, label});
   }
   if (value.length && !result.length) throw new Error('Invalid schedule directory entries');
   return result;

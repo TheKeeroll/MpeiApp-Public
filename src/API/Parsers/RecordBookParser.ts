@@ -52,8 +52,7 @@ export default function(raw: string[]): BARSRecordBookSemester[] | BARSError{
               let date = k.querySelector('td:nth-child(5)')?.text
               typeof date == 'undefined' ? date = '-' : date = date.trim()
 
-              let teacherName = k.querySelector('td:nth-child(6)')?.text
-              typeof teacherName == 'undefined' ? teacherName = '-' : teacherName = teacherName.trim()
+              const teacherName = normalizeTeacherName(k.querySelector('td:nth-child(6)')?.text) || '-'
 
               if(cellType == 'EXAM'){
                   sem.exams.push({
@@ -82,3 +81,4 @@ export default function(raw: string[]): BARSRecordBookSemester[] | BARSError{
     return CreateBARSError('RECORDS_PARSER_FAIL', e)
   }
 }
+import {normalizeTeacherName} from './TeacherName';

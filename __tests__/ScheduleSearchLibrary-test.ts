@@ -33,6 +33,7 @@ test('full canonical teacher query survives compact display, duplicate aliases a
   store.remember({...teacher, id: '4000'});
   expect(store.getSnapshot().recent).toHaveLength(1);
   expect(compactScheduleName(teacher)).toBe('Подкопаева В.');
+  expect(compactScheduleName(entry(3998, 'person', 'Чан Ба Ле Хоанг'))).toBe('Чан Ба Ле Хоанг');
   expect(new ScheduleSearchLibrary(storage).getSnapshot().favorites[0]?.name).toBe(teacher.name);
   expect(compactScheduleName(entry(1, 'auditorium', 'НТБ-300'))).toBe('НТБ-300');
   expect(compactScheduleName(entry(1, 'group', 'ИЭоз-31м-25'))).toBe('ИЭоз-31м-25');
