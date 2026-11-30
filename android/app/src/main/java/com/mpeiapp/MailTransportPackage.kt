@@ -2,6 +2,7 @@ package com.mpeiapp
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
@@ -10,10 +11,13 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
-import okhttp3.Credentials
+import okhttp3.HttpUrl
 import okhttp3.JavaNetCookieJar
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okio.buffer
 import okio.sink
 import java.io.File
@@ -32,18 +36,16 @@ class MailTransportPackage : ReactPackage {
 }
 
 private class MailTransport(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
-    private data class Session(val client: OkHttpClient, val authorization: String)
-
     private val executor = Executors.newSingleThreadExecutor()
     private val previewDirectory = File(context.cacheDir, "mail-preview")
-    private var session: Session? = null
+    private var session: OkHttpClient? = null
     private var pdfFile: File? = null
     private var pdfPageFile: File? = null
 
     override fun getName() = "MpeiMailTransport"
 
     @ReactMethod
-    fun open(login: String, password: String, promise: Promise) = executor.execute {
+    fun open(form: String, promise: Promise) = executor.execute {
         if (session != null) {
             promise.reject("MAIL_BUSY", "A mail session is already active")
             return@execute
@@ -56,16 +58,31 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
             .retryOnConnectionFailure(false)
             .callTimeout(15, TimeUnit.SECONDS)
             .build()
-        val active = Session(client, Credentials.basic(login, password, Charsets.UTF_8))
-        session = active
-        resolve(promise) { read(active, "/owa/?modurl=0") }
+        session = client
+        resolve(promise) {
+            val logon = Request.Builder()
+                .url(ORIGIN + "/CookieAuth.dll?Logon")
+                .header("Origin", ORIGIN)
+                .header("Referer", LOGON_PAGE)
+                .header("Cookie", "PBack=0")
+                .post(form.toRequestBody(FORM_CONTENT_TYPE))
+                .build()
+            client.newCall(logon).execute().use { response ->
+                val target = redirectTarget(response)
+                if (isLogonPage(target)) throw MailHttpError(401)
+                if (target?.encodedPath != "/owa/" && target?.encodedPath != "/owa") {
+                    throw MailHttpError(response.code)
+                }
+            }
+            read(client, "/owa/")
+        }
     }
 
     @ReactMethod
     fun get(path: String, promise: Promise) = executor.execute {
         resolve(promise) {
             val active = session ?: error("No active mail session")
-            require(path.startsWith("/owa/?"))
+            require(path == "/owa/" || path.startsWith("/owa/?"))
             read(active, path)
         }
     }
@@ -75,11 +92,27 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         val active = session
         session = null
         clearPreview()
-        if (active != null) {
-            runCatching { request(active, "/owa/logoff.owa").close() }
-            active.client.connectionPool.evictAll()
+        val confirmed = if (active == null) true else try {
+            val logoff = Request.Builder()
+                .url(ORIGIN + "/owa/logoff.owa")
+                .header("Referer", ORIGIN + "/owa/")
+                .build()
+            val (status, signedOut) = active.newCall(logoff).execute().use {
+                it.code to isLogonPage(redirectTarget(it))
+            }
+            // Some OWA clients receive a sign-out page instead of a redirect.
+            // Check whether the session still grants access before discarding it.
+            signedOut || (status == 200 && request(active, "/owa/").use {
+                val redirectedToSignIn = it.code == 401 || isLogonPage(redirectTarget(it))
+                if (BuildConfig.DEBUG && !redirectedToSignIn) Log.d("MpeiMail", "Unconfirmed logoff check HTTP " + it.code)
+                redirectedToSignIn
+            })
+        } catch (_: Exception) {
+            false
+        } finally {
+            active.connectionPool.evictAll()
         }
-        promise.resolve(null)
+        promise.resolve(confirmed)
     }
 
     @ReactMethod
@@ -184,7 +217,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         }
     }
 
-    private fun read(active: Session, path: String): String = request(active, path).use {
+    private fun read(active: OkHttpClient, path: String): String = request(active, path).use {
         if (!it.isSuccessful) throw MailHttpError(it.code)
         val body = it.body ?: error("Empty response")
         val source = body.source()
@@ -192,11 +225,21 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         source.readString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
     }
 
-    private fun request(active: Session, path: String) =
-        active.client.newCall(Request.Builder()
-            .url("https://mail.mpei.ru" + path)
-            .header("Authorization", active.authorization)
-            .build()).execute()
+    private fun request(active: OkHttpClient, path: String) =
+        active.newCall(Request.Builder().url(ORIGIN + path).build()).execute()
+
+    private fun redirectTarget(response: Response): HttpUrl? {
+        if (response.code != 302 && response.code != 303) return null
+        val target = response.header("Location")?.let(response.request.url::resolve) ?: return null
+        return target.takeIf {
+            it.scheme == "https" && it.host == "mail.mpei.ru" && it.port == 443 &&
+                it.username.isEmpty() && it.password.isEmpty()
+        }
+    }
+
+    private fun isLogonPage(target: HttpUrl?) =
+        target?.encodedPath.equals("/CookieAuth.dll", ignoreCase = true) &&
+            target?.encodedQuery?.startsWith("GetLogon", ignoreCase = true) == true
 
     private fun resolve(promise: Promise, read: () -> Any) {
         try {
@@ -214,6 +257,9 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     private class MailAttachmentTooLarge : Exception()
 
     companion object {
+        private const val ORIGIN = "https://mail.mpei.ru"
+        private const val LOGON_PAGE = "$ORIGIN/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2"
+        private val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=UTF-8".toMediaType()
         private const val MAX_HTML_BYTES = 2L * 1024 * 1024
         private const val MAX_ATTACHMENT_BYTES = 12L * 1024 * 1024
         private const val MAX_TEXT_BYTES = 256L * 1024
