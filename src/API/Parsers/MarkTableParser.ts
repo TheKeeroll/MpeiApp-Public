@@ -1,40 +1,68 @@
 import {BARSError, CreateBARSError, isBARSError} from "../Error/Error";
-import { BARSDiscipline, BARSMarks, KM, Mark, Teacher } from "../DataTypes";
+import { BARSDiscipline, BARSMarks, KM, Mark } from "../DataTypes";
 import {parse, HTMLElement} from 'node-html-parser'
+import {normalizeTeacherName} from './TeacherName'
 
-const DisciplineFromHeader = (header: string) => {
-  let f: any[]
-  if (header.includes("руководитель")){
-    f = header.split(/[0-9]([А-Я]){2}/u)[0].split('),')[0].includes(',') ? header.split(/[0-9]([А-Я]){2}/u)[0].split('),')[0].split(',') : header.split(/[0-9]([А-Я]){2}/u)[0].split('),')[0].split('(')
-    for (let j=0;  j <= f.length; j++){
-      try {
-        if(f[j].includes("руководитель")){
-          f[j].replace("руководитель", "рук.")
-        }
-      } catch (e:any){
-      }
+const splitHeaderFields = (header: string): string[] => {
+  const fields: string[] = []
+  let start = 0
+  let parentheses = 0
+  let quoteEnd = ''
+  for (let index = 0; index < header.length; index++) {
+    const character = header[index]
+    if (quoteEnd) {
+      if (character === quoteEnd) quoteEnd = ''
+    } else if (character === '«' || character === '"' || character === '“') {
+      quoteEnd = character === '«' ? '»' : character === '“' ? '”' : '"'
+    } else if (character === '(') {
+      parentheses++
+    } else if (character === ')') {
+      parentheses = Math.max(0, parentheses - 1)
+    } else if (character === ',' && parentheses === 0) {
+      fields.push(header.slice(start, index).trim())
+      start = index + 1
     }
-  } else {
-    f = header.split(/[0-9]([А-Я]){2}/u)[0].split('.,')[0].split(',')
   }
-    f.pop()
-    //Clipboard.setString(header)
-    //console.log('sp',f.join(','))
-    return f.join(',')//header.split('\n')[0];
+  fields.push(header.slice(start).trim())
+  return fields
+}
 
+const EXAM_TYPES: readonly [RegExp, string][] = [
+  [/^экзамен(?=$|[\s(])/iu, 'экзамен'],
+  [/^зач[её]т\s+с\s+оценкой(?=$|[\s(])/iu, 'зачёт с оценкой'],
+  [/^зач[её]т(?:\s*\(без оценки\))?$/iu, 'зачёт (без оценки)'],
+  [/^защита КП\s*\/\s*КР(?=$|[\s(])/iu, 'защита КП/КР'],
+]
+const STUDY_CODE = /^\d{1,4}[А-ЯЁA-Z]{1,3}(?=$|\s|[(-])/iu
+
+export function parseDisciplineHeader(header: string) {
+  const [title = '', deadline] = header.split(/сдать\s+до\s*/iu, 2)
+  const fields = splitHeaderFields(title.replace(/получить\s+оценку\s+ПА[\s\S]*$/iu, '').trim())
+  const examTypes = fields.map((field, index) => {
+    if (index === 0) return undefined
+    const exam = field.replace(STUDY_CODE, '').trim().replace(/^\((.*)\)$/s, '$1')
+    return EXAM_TYPES.find(([pattern]) => pattern.test(exam))?.[1]
+  })
+  const metadataIndex = fields.findIndex((field, index) => index > 0
+    && (examTypes[index] || STUDY_CODE.test(field)))
+  const content = metadataIndex < 0 ? fields : fields.slice(0, metadataIndex)
+  const last = content[content.length - 1] ?? ''
+  // With missing metadata, split only when the last field still looks like an explicit teacher field.
+  const hasTeacherField = content.length > 1 && (metadataIndex >= 0
+    || !normalizeTeacherName(last) || /(?:^|[\s.])[А-ЯЁA-Z]\.\s*$|\(руководитель/iu.test(last))
+  const teacherName = hasTeacherField ? normalizeTeacherName(content.pop()) : ''
+  return {
+    name: content.join(', '),
+    examType: examTypes.find(Boolean) ?? '-',
+    passUpUntil: deadline?.trim() || '-',
+    teacher: {name: teacherName || '-', lec_oid: ''},
+  }
 }
 const ShouldSkipKm = (name: string) => {
   for(let i of ['Текущий контроль:', 'Контрольная неделя №1', 'Контрольная неделя №2', 'Контрольная неделя №3', 'Название контрольного мероприятия', 'Семестровая составляющая:', '5:']){
     if(name.includes(i)) return true
   }
   return false
-}
-
-const ExamTypeFromHeader = (header: string)=>{
-  for(let i of ['экзамен', 'зачёт с оценкой', 'зачёт (без оценки)', 'защита КП/КР']){
-    if(header.includes(i)) return i
-  }
-  return 'NaN'
 }
 
 export default function ParsMarkTable(raw: string): BARSMarks | BARSError{
@@ -52,7 +80,7 @@ export default function ParsMarkTable(raw: string): BARSMarks | BARSError{
   try{
     const $ = parse(raw)
     $.querySelector('.ddl_StudyFilterSemester')!.querySelectorAll('option').forEach((v)=>{
-      if (v.attrs['selected'] == 'selected'){
+      if (v.hasAttribute('selected')){
         semId = v.attrs['value']
       }
     })
@@ -65,32 +93,9 @@ export default function ParsMarkTable(raw: string): BARSMarks | BARSError{
     })
 
     for(let i = 0; i < $h.length; i++){
-      const headerRaw = $h[i].text.trim()
-      // console.log('headerRaw = ', headerRaw)
-      const name = DisciplineFromHeader(headerRaw)
-      if(name == 'NaN'){
-        console.warn('No discipline found in: ' + headerRaw);
-        return CreateBARSError('MARK_TABLE_PARSER_FAIL', 'No discipline found in ' + headerRaw)
-      }
-      let examType = ExamTypeFromHeader(headerRaw)
-      // @ts-expect-error
-      const examAutoId = headerRaw.includes('получить оценку ПА') ? $h[i].querySelector('[data-ss-exam-auto-id]').getAttribute('data-ss-exam-auto-id') : '0'
-      if (examAutoId !== '0'){
-        console.log('Auto mark possibly available, id = ' + examAutoId)
-      }
-      if(examType == 'NaN') examType = '-'
-      const puuSplit = headerRaw.split('сдать до')
-      const passUpUntil = puuSplit.length > 1 ? puuSplit[1].trim() : '-'
-      let teacher: Teacher
-      try {
-        teacher = {
-          name: headerRaw.split(',')[name.split(',').length].trim(), lec_oid: ''}
-      }
-      catch (e:any){
-        console.warn("BARS marks screen: teachers' names parser failed!")
-        teacher = {
-          name: '-', lec_oid: ''}
-      }
+      const {name, examType, passUpUntil, teacher} = parseDisciplineHeader($h[i].text.trim())
+      if (!name) continue
+      const examAutoId = $h[i].querySelector('[data-ss-exam-auto-id]')?.getAttribute('data-ss-exam-auto-id') ?? '0'
 
       const kms: KM[] = []
       const examMarks: Mark[] = []
@@ -224,7 +229,6 @@ export default function ParsMarkTable(raw: string): BARSMarks | BARSError{
           kms.push(km)
         }
       }
-      console.log('Discipline parsed: ' + name + ', ' + teacher.name)
       disciplines.push({
         name,
         examType,

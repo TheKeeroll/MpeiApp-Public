@@ -2,6 +2,14 @@ import { SkippedClass, SkippedClassManagedBy } from "../DataTypes";
 import {CreateBARSError, BARSError} from "../Error/Error";
 import {parse} from "node-html-parser";
 import { Platform } from "react-native";
+import {normalizeTeacherName} from './TeacherName';
+
+const parseManagedBy = (text: string | undefined): SkippedClassManagedBy => {
+  const [, date = '', time = '', name = ''] = text?.match(
+    /(\d{1,2}\.\d{1,2}\.\d{2,4})\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*[:–—-]?\s*(.*)/u
+  ) ?? [];
+  return {date, time, name: normalizeTeacherName(name) || '-'};
+};
 
 const LessonTypeFromHeader = (header: string) => {
   const types = [
@@ -86,18 +94,8 @@ export default function(raw: string): SkippedClass[] | BARSError{
       const isGoodExcuse = i.text.includes('уважительн')
       const rawHeader = RemoveExamType(i.querySelector('td:nth-child(1) > label > a')?.text?.trim() || i.querySelector('td:nth-child(1) > label')!.text.trim())
       //#tbl__PartialListStudent__LessonSkip > tbody > tr:nth-child(4) > td:nth-child(1) > span:nth-child(6)
-      const rawCreatedBy = i.querySelector(`td:nth-child(1) > span:nth-child(${isGoodExcuse ? 6 : 5})`)!.text.split(' ')
-      const rawLastChangeBy = i.querySelector(`td:nth-child(1) > span:nth-child(${isGoodExcuse ? 9 : 8})`)!.text.split(' ')
-      const createdBy: SkippedClassManagedBy = {
-        date: rawCreatedBy[1],
-        time: rawCreatedBy[2],
-        name: rawCreatedBy[3] + ' ' + rawCreatedBy[4]
-      }
-      const lastChangeBy: SkippedClassManagedBy = {
-        date: rawLastChangeBy[1],
-        time: rawLastChangeBy[2],
-        name: rawLastChangeBy[3] + ' ' + rawLastChangeBy[4]
-      }
+      const createdBy = parseManagedBy(i.querySelector(`td:nth-child(1) > span:nth-child(${isGoodExcuse ? 6 : 5})`)?.text)
+      const lastChangeBy = parseManagedBy(i.querySelector(`td:nth-child(1) > span:nth-child(${isGoodExcuse ? 9 : 8})`)?.text)
       const skippedClass: SkippedClass = {
         date: rawHeader.split(',')[0],
         lessonIndex: rawHeader.split(',')[1] ? rawHeader.split(',')[1].trim().split(' (')[0] : "-",

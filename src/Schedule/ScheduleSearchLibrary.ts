@@ -1,5 +1,6 @@
 import type {ScheduleRequestType, ScheduleTarget} from '../API/DataTypes';
 import {isScheduleRequestType, isValidScheduleQuery} from '../API/Parsers/ScheduleDiscoveryParser';
+import {normalizeTeacherName} from '../API/Parsers/TeacherName';
 
 export const SCHEDULE_LIST_LIMIT = 5;
 const STORAGE_KEY = 'scheduleSearchLibrary';
@@ -12,8 +13,9 @@ const same = (a: SavedSchedule, b: SavedSchedule) => key(a) === key(b)
 
 export const compactScheduleName = ({name, type}: {name: string; type: ScheduleRequestType}): string => {
   if (type !== 'person') return name;
-  const [surname, firstName] = name.trim().split(/\s+/);
-  return firstName ? `${surname} ${Array.from(firstName)[0]}.` : name;
+  const normalized = normalizeTeacherName(name);
+  const traditionalName = normalized.match(/^([А-ЯЁ][а-яё-]+) ([А-ЯЁ])[а-яё-]+ [А-ЯЁ][а-яё]*(?:вич|вна|ична)$/u);
+  return traditionalName ? `${traditionalName[1]} ${traditionalName[2]}.` : normalized;
 };
 
 const readEntries = (value: unknown): SavedSchedule[] => {

@@ -1,6 +1,7 @@
 import type {BARSSchedule, BARSScheduleCell, BARSScheduleLesson, Teacher} from '../DataTypes';
 import moment from 'moment';
 import {getMoscowDate} from '../../Common/MoscowDate';
+import {normalizeTeacherName} from './TeacherName';
 
 const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
 const groupNames = (value: unknown): string => Array.isArray(value)
@@ -9,11 +10,11 @@ const groupNames = (value: unknown): string => Array.isArray(value)
 
 const parseTeacher = (lesson: Record<string, any>): Teacher => {
   const lecturer = Array.isArray(lesson.listOfLecturers)
-    ? lesson.listOfLecturers.find(row => row && (text(row.lecturer) || text(row.lecturer_title))) ?? lesson
+    ? lesson.listOfLecturers.find(row => row && (normalizeTeacherName(row.lecturer) || normalizeTeacherName(row.lecturer_title))) ?? lesson
     : lesson;
-  const fullName = text(lecturer.lecturer_title);
-  const name = text(lecturer.lecturer) || fullName || '-';
-  if (/аканси/i.test(name)) return {name: '-', lec_oid: ''};
+  const fullName = normalizeTeacherName(lecturer.lecturer_title);
+  const name = normalizeTeacherName(lecturer.lecturer) || fullName;
+  if (!name) return {name: '-', lec_oid: ''};
   return {name, fullName: fullName || undefined,
     // lecturerOid is NOT a person discovery ID. Navigation searches by fullName.
     lec_oid: text(lecturer.lecturerUID)};
