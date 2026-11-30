@@ -1,13 +1,12 @@
 import React from 'react';
 import {Text, TouchableOpacity, type ViewStyle} from 'react-native';
 import {useTheme} from 'react-native-paper';
-// @ts-expect-error
-import * as Fontisto from 'react-native-vector-icons/Fontisto';
+import Fontisto from "@react-native-vector-icons/fontisto/static";
 import type {CustomTheme} from '../Themes/Themes';
 
 const AuthButton: React.FC<{
   title?: string;
-  icon?: string;
+  icon?: React.ComponentProps<typeof Fontisto>['name'];
   iconSize?: number;
   onPress: () => void;
   style: ViewStyle;
@@ -25,7 +24,7 @@ const AuthButton: React.FC<{
     >
       {children}
       {typeof icon !== 'undefined' ? (
-        <Fontisto.default name={icon} adjustsFontSizeToFit size={iconSize} color={colors.textUnderline}/>
+        <Fontisto name={icon} adjustsFontSizeToFit size={iconSize} color={colors.textUnderline}/>
       ) : (
         <Text style={{maxWidth: '100%', fontSize: 16, fontWeight: 'bold', color: colors.textUnderline, textAlign: 'center'}}>{title}</Text>
       )}

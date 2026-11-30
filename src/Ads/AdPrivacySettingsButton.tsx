@@ -1,8 +1,7 @@
 import React from 'react';
 import {Text, TouchableOpacity, View} from 'react-native';
 import {useTheme} from 'react-native-paper';
-// @ts-expect-error The bundled icon package has no type declarations.
-import Icon from 'react-native-vector-icons/MaterialIcons';
+import Icon from "@react-native-vector-icons/material-icons/static";
 import {type CustomTheme, withOpacity} from '../Themes/Themes';
 import {useAds} from './AdsProvider';
 

@@ -16,10 +16,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-// @ts-expect-error
-import * as MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-// @ts-expect-error
-import * as FontAwesome from 'react-native-vector-icons/FontAwesome';
+import MaterialIcons from "@react-native-vector-icons/material-icons/static";
+import FontAwesome from "@react-native-vector-icons/fontawesome/static";
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import type {VpnDemoAccess, VpnVerificationResult, VpnVerificationState} from '../../Vpn';
 import {dragonetTelegramUrl, vpnSubscriptionService} from '../../Vpn/VpnSubscriptionRuntime';
@@ -48,7 +46,7 @@ const ActionButton: React.FC<{
   title: string;
   onPress: () => void;
   disabled?: boolean;
-  icon?: string;
+  icon?: React.ComponentProps<typeof MaterialIcons>['name'];
   leadingIcon?: React.ReactNode;
   subtle?: boolean;
 }> = ({title, onPress, disabled = false, icon, leadingIcon, subtle = false}) => {
@@ -73,7 +71,7 @@ const ActionButton: React.FC<{
       }}
     >
       {leadingIcon}
-      {icon && <MaterialIcons.default name={icon} size={20} color={subtle ? colors.text : colors.accent}/>}
+      {icon && <MaterialIcons name={icon} size={20} color={subtle ? colors.text : colors.accent}/>}
       <Text style={{marginLeft: hasIcon ? 7 : 0, color: subtle ? colors.text : colors.accent, fontWeight: 'bold', fontSize: 15}}>{title}</Text>
     </TouchableOpacity>
   );
@@ -83,7 +81,7 @@ const AccordionHeader: React.FC<{
   title: string;
   expanded: boolean;
   onPress: () => void;
-  icon: string;
+  icon: React.ComponentProps<typeof MaterialIcons>['name'];
 }> = ({title, expanded, onPress, icon}) => {
   const {colors} = useTheme<CustomTheme>();
   return (
@@ -101,9 +99,9 @@ const AccordionHeader: React.FC<{
         backgroundColor: withOpacity(colors.background, 68),
       }}
     >
-      <MaterialIcons.default name={icon} size={22} color={colors.textUnderline}/>
+      <MaterialIcons name={icon} size={22} color={colors.textUnderline}/>
       <Text style={{flex: 1, marginLeft: 9, color: colors.text, fontSize: 16, fontWeight: 'bold'}}>{title}</Text>
-      <MaterialIcons.default name={expanded ? 'expand-less' : 'expand-more'} size={28} color={colors.text}/>
+      <MaterialIcons name={expanded ? 'expand-less' : 'expand-more'} size={28} color={colors.text}/>
     </TouchableOpacity>
   );
 };
@@ -211,7 +209,7 @@ export const DemoSubscriptionLink: React.FC<{
         style={{flexDirection: 'row', alignItems: 'center', minHeight: 48, marginTop: 8, paddingHorizontal: 10, borderRadius: 6, backgroundColor: withOpacity(colors.primary, 84)}}
       >
         <Text numberOfLines={1} ellipsizeMode="middle" style={{flex: 1, color: colors.textUnderline, fontSize: 14, textDecorationLine: 'underline'}}>{access.demoSubURL}</Text>
-        <MaterialIcons.default name="content-copy" size={23} color={colors.textUnderline} style={{marginLeft: 10}}/>
+        <MaterialIcons name="content-copy" size={23} color={colors.textUnderline} style={{marginLeft: 10}}/>
       </TouchableOpacity>
       {copied && <Text accessibilityLiveRegion="polite" style={{marginTop: 7, color: colors.accent, fontSize: 14}}>Ссылка скопирована</Text>}
       <ConnectionInstructions expanded={instructionsExpanded} onToggle={onToggleInstructions}/>
@@ -462,7 +460,7 @@ const DragoNetPromoCard: React.FC = () => {
                 - От 80 ₽ в месяц
               </Text>
             )}
-            <ActionButton title={hasConfirmedActiveSubscription ? 'Перейти к боту' : 'Подключить DragoNet'} leadingIcon={<FontAwesome.default name="telegram" size={20} color={colors.accent}/>} onPress={() => void openExternalUrl(dragonetTelegramUrl, 'Не удалось открыть Telegram')}/>
+            <ActionButton title={hasConfirmedActiveSubscription ? 'Перейти к боту' : 'Подключить DragoNet'} leadingIcon={<FontAwesome name="telegram" size={20} color={colors.accent}/>} onPress={() => void openExternalUrl(dragonetTelegramUrl, 'Не удалось открыть Telegram')}/>
             {!hasConfirmedActiveSubscription && !snapshot.demoAccess && <ActionButton title={isDemoRequesting ? 'Получаем демо-доступ…' : 'Бесплатный демо-доступ'} icon="card-giftcard" disabled={isDemoRequesting} subtle onPress={() => void requestDemo()}/>}
             {snapshot.demoAccess && (
               <DemoSubscriptionLink

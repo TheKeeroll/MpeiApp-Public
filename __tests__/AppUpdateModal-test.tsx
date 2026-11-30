@@ -12,7 +12,7 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: ({children}: React.PropsWithChildren) => <>{children}</>,
   SafeAreaView: ({children}: React.PropsWithChildren) => <>{children}</>,
 }));
-jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'UpdateIcon');
+jest.mock('@react-native-vector-icons/material-design-icons/static', () => 'UpdateIcon');
 jest.mock('../src/Common/Globals', () => ({__esModule: true, default: {}}));
 
 describe('update modal', () => {

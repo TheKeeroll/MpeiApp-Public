@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useState} from "react";
-import {Alert, Image, Linking, StyleSheet, View,} from "react-native";
+import {Alert, Image, Linking, StyleSheet, View, type ImageSourcePropType} from "react-native";
 import {useTheme} from "react-native-paper";
 import {
   Camera,
@@ -14,8 +14,6 @@ import {useFocusEffect} from "@react-navigation/native";
 import LoadingScreen from "../LoadingScreen/LoadingScreen";
 import {URLS} from "../../Common/Constants";
 import BARSAPI from "../../Common/Globals";
-// @ts-expect-error
-import {ImageSource} from "react-native-vector-icons/Icon";
 import {parse} from "node-html-parser";
 import { scheduleOnRN } from "react-native-worklets";
 import DailyUsageBadge from "../../Loyalty/DailyUsageBadge";
@@ -59,7 +57,7 @@ const QRCodeScanner: React.FC = () => {
   let handling_barcode = '';
   let isAlert = false;
 
-  const GetSelectedQRFrame: ImageSource = () => {
+  const GetSelectedQRFrame = (): ImageSourcePropType => {
     const FRAMES = {
       "qr-frame": require("../../../assets/images/QRScan/qr-frame.webp"),
       "empty": require("../../../assets/images/QRScan/empty.webp"),

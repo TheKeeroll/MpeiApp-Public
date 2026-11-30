@@ -1,8 +1,7 @@
 import React from 'react';
 import {Alert, Image, type ImageSourcePropType, ScrollView, Text, TouchableOpacity, View} from 'react-native';
 import {useTheme} from 'react-native-paper';
-// @ts-expect-error
-import * as MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import MaterialIcons from "@react-native-vector-icons/material-icons/static";
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
 import {useAds} from '../../Ads/AdsProvider';
 import {useRewardedAd} from '../../Ads/useRewardedAd';
@@ -39,7 +38,7 @@ const CatalogPreview: React.FC<{item: LoyaltyCatalogItem, owned: boolean}> = ({i
     return <Image source={qrFramePreviewSources[item.frameName]} resizeMode="contain" style={{height: 50, width: 50, opacity: owned ? .75 : 1}}/>;
   }
 
-  return <MaterialIcons.default name="light-mode" size={29} color={owned ? colors.accent : colors.textUnderline}/>;
+  return <MaterialIcons name="light-mode" size={29} color={owned ? colors.accent : colors.textUnderline}/>;
 };
 
 const customizationCatalog = LOYALTY_CATALOG.filter(item => item.kind !== 'ads-removal');
@@ -121,7 +120,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
       <ScrollView {...rewarded.scrollProps} contentContainerStyle={{width: '90%', alignSelf: 'center', paddingBottom: 28}}>
         <View style={{marginTop: 18, padding: 16, borderRadius: 12, backgroundColor: colors.primary}}>
           <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'center'}}>
-            <MaterialIcons.default name="loyalty" size={28} color={colors.textUnderline}/>
+            <MaterialIcons name="loyalty" size={28} color={colors.textUnderline}/>
             <Text style={{marginLeft: 8, fontSize: 26, fontWeight: 'bold', color: colors.text}}>{displayedBalance}</Text>
           </View>
           <Text style={{marginTop: 5, textAlign: 'center', color: withOpacity(colors.text, 75)}}>токенов лояльности</Text>
@@ -186,14 +185,14 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
           }}
         >
           <View style={{height: 54, width: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: withOpacity(colors.backdrop, 45)}}>
-            <MaterialIcons.default name="block" size={31} color={adsRemovalOwned ? colors.accent : colors.textUnderline}/>
+            <MaterialIcons name="block" size={31} color={adsRemovalOwned ? colors.accent : colors.textUnderline}/>
           </View>
           <View style={{marginLeft: 13, flex: 1}}>
             <Text style={{fontSize: 18, fontWeight: 'bold', color: colors.text}}>Без рекламы навсегда</Text>
             <Text style={{marginTop: 3, color: withOpacity(colors.text, 78)}}>Убирает баннеры и rewarded-рекламу на этом устройстве.</Text>
             <Text style={{marginTop: 6, fontWeight: 'bold', color: adsRemovalOwned ? colors.accent : colors.textUnderline}}>{adsRemovalStatusText}</Text>
           </View>
-          {!adsRemovalOwned && <MaterialIcons.default name="lock" size={22} color={withOpacity(colors.text, 70)}/>}
+          {!adsRemovalOwned && <MaterialIcons name="lock" size={22} color={withOpacity(colors.text, 70)}/>}
         </TouchableOpacity>
 
         <Text style={{marginTop: 24, marginBottom: 4, color: colors.text, fontSize: 18, fontWeight: 'bold'}}>Предметы кастомизации</Text>
@@ -224,7 +223,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
                 <Text style={{fontSize: 16, fontWeight: 'bold', color: colors.text}}>{item.title}</Text>
                 <Text style={{marginTop: 2, color: owned ? colors.accent : colors.textUnderline}}>{statusText}</Text>
               </View>
-              {!owned && <MaterialIcons.default name="lock" size={22} color={withOpacity(colors.text, 70)}/>}
+              {!owned && <MaterialIcons name="lock" size={22} color={withOpacity(colors.text, 70)}/>}
             </TouchableOpacity>
           );
         })}

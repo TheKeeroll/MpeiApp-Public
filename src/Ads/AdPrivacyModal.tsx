@@ -5,8 +5,7 @@ import {
 } from 'react-native';
 import {useTheme} from 'react-native-paper';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
-// @ts-expect-error The bundled icon package has no type declarations.
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import Icon from "@react-native-vector-icons/material-design-icons/static";
 import {type CustomTheme, withOpacity} from '../Themes/Themes';
 import {requestForegroundLocationPermission} from '../Common/LocationPermission';
 import {type AdPrivacyPreferences, PRIVACY_POLICY_URL} from './AdPrivacyPreferences';

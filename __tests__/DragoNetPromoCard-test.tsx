@@ -28,11 +28,11 @@ jest.mock('react-native-paper', () => ({
   }),
 }));
 jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}));
-jest.mock('react-native-vector-icons/MaterialIcons', () => ({
+jest.mock('@react-native-vector-icons/material-icons/static', () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock('react-native-vector-icons/FontAwesome', () => ({
+jest.mock('@react-native-vector-icons/fontawesome/static', () => ({
   __esModule: true,
   default: () => null,
 }));

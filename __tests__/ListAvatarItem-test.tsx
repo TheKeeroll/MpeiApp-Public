@@ -8,10 +8,10 @@ jest.mock('react-native-paper', () => ({
   useTheme: () => ({colors: {primary: '#222222', surface: '#333333', text: '#ffffff'}}),
   Avatar: {Image: () => null},
 }));
-jest.mock('react-native-vector-icons/MaterialIcons', () => ({__esModule: true, default: () => null}));
-jest.mock('react-native-vector-icons/FontAwesome5', () => ({__esModule: true, default: function MockSocialIcon() { return null; }}));
+jest.mock('@react-native-vector-icons/material-icons/static', () => ({__esModule: true, default: () => null}));
+jest.mock('@react-native-vector-icons/fontawesome5/static', () => ({__esModule: true, default: function MockSocialIcon() { return null; }}));
 const {ListAvatarItem} = require('../src/Screens/Settings/Components');
-const Icon = require('react-native-vector-icons/FontAwesome5').default;
+const Icon = require('@react-native-vector-icons/fontawesome5/static').default;
 
 let tree: ReactTestRenderer.ReactTestRenderer;
 let open: jest.SpyInstance;
@@ -20,7 +20,7 @@ afterEach(async () => { if (tree) await act(() => tree.unmount()); jest.restoreA
 
 test('one link keeps the whole card clickable and shows its platform logo', async () => {
   await act(() => { tree = ReactTestRenderer.create(<ListAvatarItem title="Имя Фамилия" link="https://t.me/person" image={{uri: 'avatar'}}/>); });
-  expect(tree.root.findByType(Icon).props).toMatchObject({name: 'telegram-plane', brand: true});
+  expect(tree.root.findByType(Icon).props).toMatchObject({name: 'telegram-plane', iconStyle: 'brand'});
   expect(tree.root.findByType(Text).props.children).toBe('Имя\nФамилия');
   expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(1);
   await act(() => tree.root.findByType(TouchableOpacity).props.onPress());

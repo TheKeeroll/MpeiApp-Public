@@ -8,18 +8,12 @@ import {
     View
 } from "react-native";
 import {NavigationHeader} from "../CommonComponents/DrawerHeader"
-// @ts-expect-error
-import * as IonIcon from 'react-native-vector-icons/Ionicons'
-// @ts-expect-error
-import * as EnIcon from 'react-native-vector-icons/Entypo'
-// @ts-expect-error
-import * as MtIcon from 'react-native-vector-icons/MaterialIcons'
-// @ts-expect-error
-import * as McIcon from 'react-native-vector-icons/MaterialCommunityIcons'
-// @ts-expect-error
-import * as FaIcon from 'react-native-vector-icons/FontAwesome'
-// @ts-expect-error
-import * as FIcon from 'react-native-vector-icons/Fontisto'
+import IonIcon from "@react-native-vector-icons/ionicons/static"
+import EnIcon from "@react-native-vector-icons/entypo/static"
+import MtIcon from "@react-native-vector-icons/material-icons/static"
+import McIcon from "@react-native-vector-icons/material-design-icons/static"
+import FaIcon from "@react-native-vector-icons/fontawesome/static"
+import FIcon from "@react-native-vector-icons/fontisto/static"
 import {
     ListButton,
     IconSelector,
@@ -110,38 +104,38 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     <AdPrivacySettingsButton/>
                     <ListSeparator title={'Оформление'}/>
                     <ListSwitch icon={
-                        <McIcon.default name={'theme-light-dark'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
+                        <McIcon name={'theme-light-dark'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
                     } title={'Тема'} value={isDark} disabled={!canUseLightTheme} locked={!canUseLightTheme} onLockedPress={onLockedThemePress} onPress={onThemeChange}/>
                     <IconSelector items={[]} availableIcons={availableIcons} onLockedIconPress={onLockedIconPress}
                         icon={
-                            <IonIcon.default name={'image'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
+                            <IonIcon name={'image'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
                         } title={'Иконка'}
                     />
                     <QRFrameSelector items={[]} availableFrames={availableQRFrames} onLockedFramePress={onLockedQRFramePress}
                         frame={
-                            <IonIcon.default name={'scan'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
+                            <IonIcon name={'scan'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
                         } title={'QR-Сканер'}
                     />
                     <ListSeparator title={'Разное'}/>
                     <ListButton icon={
-                        <MtIcon.default name={'loyalty'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
+                        <MtIcon name={'loyalty'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
                                 title={'Лояльность'} onPress={()=>props.navigation.navigate('loyalty')}/>
                     <ListButton icon={
-                        <EnIcon.default name={'new'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
+                        <EnIcon name={'new'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
                                 title={'Что нового ?'} onPress={()=>props.navigation.navigate('whatsNew')}/>
                     <ListButton icon={
-                        <MtIcon.default name={'developer-mode'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
+                        <MtIcon name={'developer-mode'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
                         title={'Разработчики'} onPress={()=>props.navigation.navigate('devs')}/>
                     <ListButton icon={
-                        <McIcon.default name={'robot-love'} adjustsFontSizeToFit size={30} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
+                        <McIcon name={'robot-love'} adjustsFontSizeToFit size={30} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
                                 title={'Благодарности'} onPress={()=>props.navigation.navigate('gratuities')}/>
                     <ListButton
                         icon={
-                            <MtIcon.default name={'help-outline'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
+                            <MtIcon name={'help-outline'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
                         }
                         title={'Почему появилась реклама и токены?'}
                         trailingIcon={isMonetizationExplanationVisible ? 'expand-less' : 'expand-more'}
@@ -164,21 +158,21 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     </View>
                     <ListSeparator title={'Поддержка'}/>
                     <ListButton icon={
-                        <FaIcon.default name={'vk'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
+                        <FaIcon name={'vk'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
                                 title={'ЛС ВК-сообщества приложения'} onPress={() => openSupportChat("vk")}/>
                     <ListButton icon={
-                        <FaIcon.default name={'telegram'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
+                        <FaIcon name={'telegram'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
                                 title={'ЛС разработчика в Telegram'} onPress={() => openSupportChat("tg")}/>
                     <ListSeparator title={'Оставить оценку/отзыв'}/>
                     {Platform.OS === 'android' && <ListButton icon={
-                        <EnIcon.default name={'google-play'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
+                        <EnIcon name={'google-play'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
                                 title={'Страница приложения в Google Play'} onPress={()=>Linking.openURL('https://play.google.com/store/apps/details?id=com.mpeiapp')}/>
                     }
                     {Platform.OS === 'ios' && <ListButton icon={
-                        <FIcon.default name={'app-store'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
+                        <FIcon name={'app-store'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
                                 title={'Страница приложения в App Store'} onPress={()=>Linking.openURL('https://apps.apple.com/ru/app/mpeiapp/id1618910681')}/>
                     }
@@ -217,13 +211,13 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                         <View style={{width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: "flex-start", marginVertical: 8}}>
                             <View style={{width: '50%', flexDirection: 'column', alignItems: 'center'}}>
                                 <TouchableOpacity onPress={()=>Linking.openURL('https://yandex.ru/legal/maps_api/')}>
-                                    <FIcon.default name={'yandex'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: colors.textUnderline}}/>
+                                    <FIcon name={'yandex'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: colors.textUnderline}}/>
                                     <ListText textStyle={{color: colors.textUnderline}} title={'Условия использования\nотдельных сервисов «Яндекс.Карт»'}/>
                                 </TouchableOpacity>
                             </View>
                             <View style={{width: '50%', flexDirection: 'column', alignItems: 'center', marginTop: -14, justifyContent: 'flex-start'}}>
                                 <TouchableOpacity onPress={()=>Linking.openURL('https://github.com/TheKeeroll/MpeiApp-Public')}>
-                                    <FIcon.default name={'github'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', justifySelf: 'flex-start', color: colors.textUnderline}}/>
+                                    <FIcon name={'github'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: colors.textUnderline}}/>
                                     <ListText textStyle={{color: colors.textUnderline, marginBottom: 16}} title={'Проект на GitHub'}/>
                                 </TouchableOpacity>
                             </View>
@@ -231,13 +225,13 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                         <View style={{width: '100%', flexDirection: 'row', alignItems: 'flex-start', marginTop: 14, marginBottom: 8}}>
                             <View style={{width: '50%', alignItems: 'center'}}>
                                 <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(PRIVACY_POLICY_URL)} style={{minHeight: 48, paddingHorizontal: 6}}>
-                                    <McIcon.default name="shield-lock-outline" size={25} style={{alignSelf: 'center', color: colors.textUnderline}}/>
+                                    <McIcon name="shield-lock-outline" size={25} style={{alignSelf: 'center', color: colors.textUnderline}}/>
                                     <ListText textStyle={{color: colors.textUnderline}} title={'Политика\nконфиденциальности'}/>
                                 </TouchableOpacity>
                             </View>
                             <View style={{width: '50%', alignItems: 'center'}}>
                                 <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(TERMS_OF_USE_URL)} style={{minHeight: 48, paddingHorizontal: 6}}>
-                                    <McIcon.default name="file-document-outline" size={25} style={{alignSelf: 'center', color: colors.textUnderline}}/>
+                                    <McIcon name="file-document-outline" size={25} style={{alignSelf: 'center', color: colors.textUnderline}}/>
                                     <ListText textStyle={{color: colors.textUnderline}} title={'Условия\nиспользования'}/>
                                 </TouchableOpacity>
                             </View>

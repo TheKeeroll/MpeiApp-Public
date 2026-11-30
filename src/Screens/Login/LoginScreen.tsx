@@ -18,10 +18,8 @@ import {isBARSError} from "../../API/Error/Error";
 import MapScreen from "../Map/MapScreen";
 import {openSupportChat} from "../Settings/Components";
 import {createBottomTabNavigator} from "@react-navigation/bottom-tabs";
-// @ts-expect-error
-import * as FIcon from "react-native-vector-icons/Feather";
-// @ts-expect-error
-import * as MtIcon from "react-native-vector-icons/MaterialIcons";
+import FIcon from "@react-native-vector-icons/feather/static";
+import MtIcon from "@react-native-vector-icons/material-icons/static";
 import SettingsStack from "../Settings/SettingsStack.tsx";
 import AF2Screen from "./AF2Screen";
 import {GuestScheduleStack} from "../Schedule/ScheduleStack";
@@ -333,7 +331,7 @@ const LoginScreenWrapper : React.FC = () => {
                 options={{
                     title: 'Вход',
                     tabBarActiveTintColor: colors.textUnderline,
-                    tabBarIcon: ()=><FIcon.default name={'log-in'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                    tabBarIcon: ()=><FIcon name={'log-in'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
             />
             <Stack.Screen
@@ -342,7 +340,7 @@ const LoginScreenWrapper : React.FC = () => {
                 options={{
                   title: 'Почта',
                   tabBarActiveTintColor: colors.textUnderline,
-                  tabBarIcon: () => <FIcon.default name="mail" size={25} color={colors.text}/>,
+                  tabBarIcon: () => <FIcon name="mail" size={25} color={colors.text}/>,
                 }}
             />
             <Stack.Screen
@@ -351,7 +349,7 @@ const LoginScreenWrapper : React.FC = () => {
                 options={{
                     title: 'Карта',
                     tabBarActiveTintColor: colors.textUnderline,
-                    tabBarIcon: ()=><FIcon.default name={'map-pin'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                    tabBarIcon: ()=><FIcon name={'map-pin'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
             />
             <Stack.Screen
@@ -360,7 +358,7 @@ const LoginScreenWrapper : React.FC = () => {
                 options={{
                     title: 'Расписание',
                     tabBarActiveTintColor: colors.textUnderline,
-                    tabBarIcon: ()=><FIcon.default name={'calendar'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                    tabBarIcon: ()=><FIcon name={'calendar'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
             />
             <Stack.Screen
@@ -369,7 +367,7 @@ const LoginScreenWrapper : React.FC = () => {
                 options={{
                     title: 'Прочее',
                     tabBarActiveTintColor: colors.textUnderline,
-                    tabBarIcon: ()=><MtIcon.default name={'miscellaneous-services'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                    tabBarIcon: ()=><MtIcon name={'miscellaneous-services'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
             />
         </Stack.Navigator>

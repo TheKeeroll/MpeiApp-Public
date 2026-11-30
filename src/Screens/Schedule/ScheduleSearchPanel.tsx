@@ -1,8 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Animated, ScrollView, Text, TouchableOpacity, useWindowDimensions, View} from 'react-native';
 import {TextInput, useTheme} from 'react-native-paper';
-// @ts-expect-error The bundled icon package has no type declarations.
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import Icon from "@react-native-vector-icons/material-design-icons/static";
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import DailyUsageBadge from '../../Loyalty/DailyUsageBadge';
 import {isValidScheduleQuery} from '../../API/Parsers/ScheduleDiscoveryParser';

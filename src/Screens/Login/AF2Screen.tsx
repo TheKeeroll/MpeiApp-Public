@@ -13,8 +13,7 @@ import {withOpacity, CustomTheme} from "../../Themes/Themes";
 import {isBARSError} from "../../API/Error/Error";
 import Button from '../../Login/AuthButton';
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-// @ts-expect-error
-import * as FaIcon from "react-native-vector-icons/Fontisto";
+import FaIcon from "@react-native-vector-icons/fontisto/static";
 import { ListText } from "../Settings/Components.tsx";
 import type { TwoFactorProviderTid } from "../../API/BARS";
 import {loadingProgressService} from "../../Loading/LoadingProgressService";
@@ -106,14 +105,14 @@ const AF2Screen: React.FC<AF2ScreenProps> = (props) => {
                       Если на сайте привязали Telegram:
                   </Text>
                   <TouchableOpacity onPress={()=>Linking.openURL('https://t.me/bars_mpei_bot')}>
-                      <FaIcon.default name={'telegram'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', justifySelf: 'flex-start', color: colors.textUnderline}}/>
+                      <FaIcon name={'telegram'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: colors.textUnderline}}/>
                       <ListText textStyle={{color: colors.textUnderline, marginBottom: 16}} title={'напишите Telegram-боту\nБАРС МЭИ'}/>
                   </TouchableOpacity>
                   <Text style={{padding: '2%', fontSize: 16, fontWeight: 'bold', color: withOpacity(colors.warning, 80)}}>
                       Если на сайте привязали VK:
                   </Text>
                   <TouchableOpacity onPress={()=>Linking.openURL('https://vk.ru/bars_mpei')}>
-                      <FaIcon.default name={'vk'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', justifySelf: 'flex-start', color: colors.textUnderline}}/>
+                      <FaIcon name={'vk'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: colors.textUnderline}}/>
                       <ListText textStyle={{color: colors.textUnderline, marginBottom: 16}} title={'подпишитесь на группу ВК\nБАРС МЭИ и разрешите\nличные сообщения'}/>
                   </TouchableOpacity>
                   <Text style={{padding: '2%', fontSize: 16, fontWeight: 'bold', color: withOpacity(colors.text, 80)}}>

@@ -9,14 +9,10 @@ import { DrawerActions, getFocusedRouteNameFromRoute } from "@react-navigation/n
 import BARSAPI from "../../Common/Globals";
 import { CapitalizeFirstChar } from "../../Common/Globals";
 import { SCREEN_SIZE } from "../../Common/Constants";
-// @ts-expect-error
-import * as EIcon from "react-native-vector-icons/Entypo";
-// @ts-expect-error
-import * as ADIcon from "react-native-vector-icons/AntDesign";
-// @ts-expect-error
-import * as FAIcon from "react-native-vector-icons/FontAwesome";
-// @ts-expect-error
-import * as IonIcon from 'react-native-vector-icons/Ionicons';
+import EIcon from "@react-native-vector-icons/entypo/static";
+import ADIcon from "@react-native-vector-icons/ant-design/static";
+import FAIcon from "@react-native-vector-icons/fontawesome/static";
+import IonIcon from "@react-native-vector-icons/ionicons/static";
 import { useTheme } from "react-native-paper";
 import { AverageScoreToColor, withOpacity, CustomTheme } from "../../Themes/Themes";
 import Clipboard from "@react-native-clipboard/clipboard";
@@ -141,9 +137,9 @@ const DrawerHeader: React.FC = () => {
                                     style={{fontSize: 12, textDecorationLine: 'underline', paddingTop: '1%', paddingLeft: '2%', color: withOpacity(colors.text, 90)}}>
                                     {'№ ЗК ' + (student?.indexBook?.includes('не распарсилось') ? '' : student?.indexBook)}
                                 </Text>
-                                <IonIcon.default name={'copy-outline'} size={18} adjustsFontSizeToFit
+                                <IonIcon name={'copy-outline'} size={18} adjustsFontSizeToFit
                                     color={withOpacity(colors.text, 80)}
-                                    style={{justifySelf: 'center', marginHorizontal: 8, marginVertical: 2}}
+                                    style={{marginHorizontal: 8, marginVertical: 2}}
                                 />
                             </TouchableOpacity>
                         </View>
@@ -415,7 +411,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                         onPress={setPressedId.bind(this, 0)}
                         routeName={'barsMainDrawer'} {...props}
                         title={'Оценки'}
-                        iconComponent={<EIcon.default name={'bar-graph'} size={18} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                        iconComponent={<EIcon name={'bar-graph'} size={18} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                         counter={_finalMarkAvailabilityCounter > 0 ? _finalMarkAvailabilityCounter : (currentDebtsCounter > 0 ? currentDebtsCounter : (BARSAPI.Debts.length ? BARSAPI.Debts.length : 0))}
                         counterColor={_finalMarkAvailabilityCounter > 0 ? '#33FFFF' : colors.error }
                     />
@@ -425,7 +421,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                         onPress={setPressedId.bind(this, 1)}
                         routeName={'recordBook'} {...props}
                         title={'Зачётная книжка'}
-                        iconComponent={<ADIcon.default name={'book'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                        iconComponent={<ADIcon name={'book'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                         counter={0}
                         counterColor={colors.text}
                     />
@@ -435,7 +431,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                         onPress={setPressedId.bind(this, 2)}
                         routeName={'skippedClasses'} {...props}
                         title={'Пропуски'}
-                        iconComponent={<FAIcon.default name={'calendar'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                        iconComponent={<FAIcon name={'calendar'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                         counter={skippedCounter}
                         counterColor={skippedCounterColor}
                     />
@@ -445,7 +441,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                       onPress={setPressedId.bind(this, 3)}
                       routeName={'tasks'} {...props}
                       title={'Задания'}
-                      iconComponent={<FAIcon.default name={'tasks'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                      iconComponent={<FAIcon name={'tasks'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                       counter={unhandledTasksCounter}
                       counterColor={colors.warning}
                     />
@@ -455,7 +451,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                         onPress={setPressedId.bind(this, 4)}
                         routeName={'reports'} {...props}
                         title={'Отчёты'}
-                        iconComponent={<FAIcon.default name={'file-text'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                        iconComponent={<FAIcon name={'file-text'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                         counter={unhandledReportsCounter}
                         counterColor={colors.warning}
                     />
@@ -465,7 +461,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                       onPress={setPressedId.bind(this, 5)}
                       routeName={'stipends'} {...props}
                       title={'Стипендии'}
-                      iconComponent={<FAIcon.default name={'money'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                      iconComponent={<FAIcon name={'money'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                       counter={activeStipendsCounter}
                       counterColor={colors.accent}
                     />
@@ -475,7 +471,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                       onPress={setPressedId.bind(this, 6)}
                       routeName={'orders'} {...props}
                       title={'Приказы'}
-                      iconComponent={<FAIcon.default name={'list-alt'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                      iconComponent={<FAIcon name={'list-alt'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                       counter={0}
                       counterColor={colors.textUnderline}
                     />
@@ -485,7 +481,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                       onPress={setPressedId.bind(this, 7)}
                       routeName={'books'} {...props}
                       title={'Книги'}
-                      iconComponent={<FAIcon.default name={'book'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                      iconComponent={<FAIcon name={'book'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                       counter={expiredBooksCounter > 0 ? expiredBooksCounter : warningBooksCounter}
                       counterColor={expiredBooksCounter > 0 ? colors.error : colors.warning}
                     />
@@ -495,7 +491,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                       onPress={setPressedId.bind(this, 8)}
                       routeName={'questionnaires'} {...props}
                       title={'Анкеты'}
-                      iconComponent={<ADIcon.default name={'questioncircleo'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
+                      iconComponent={<ADIcon name={'question-circle'} size={25} adjustsFontSizeToFit color={withOpacity(colors.text, 80)}/>}
                       counter={unhandledQuestionnairesCounter}
                       counterColor={colors.warning}
                     />
@@ -504,7 +500,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                 </DrawerContentScrollView>
                 </View>
                 <DrawerButton {...props} presserId={-1} id={-2} onPress={()=>{}} title={'Выйти'} routeName={'exit'} counter={0} counterColor={colors.text} iconComponent={
-                    <EIcon.default name={'log-out'} color={colors.notification} adjustsFontSizeToFit size={20}/>
+                    <EIcon name={'log-out'} color={colors.notification} adjustsFontSizeToFit size={20}/>
                 }/>
             </SafeAreaView>
         </Fragment>
