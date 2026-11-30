@@ -108,13 +108,15 @@ export const searchSchedule = async (options: Options): Promise<BARSSchedule> =>
       } catch { throw new ScheduleRequestError('invalid-response'); }
       for (const candidate of candidates.slice(0, fallback ? 3 : 1)) {
         const start = options.personal ? moment(range[0]) : today;
-        const rows = await request(`/api/schedule/${type}/${encodeURIComponent(candidate.id)}?start=${start.format('YYYY.MM.DD')}&finish=${moment(range[1]).format('YYYY.MM.DD')}&lng=1`);
+        const end = moment(range[1]);
+        const rows = await request(`/api/schedule/${type}/${encodeURIComponent(candidate.id)}?start=${start.format('YYYY.MM.DD')}&finish=${end.format('YYYY.MM.DD')}&lng=1`);
         let schedule: BARSSchedule;
         try { schedule = ParseTsMPEISchedule(rows, today.format('DD.MM.YYYY')); }
         catch { throw new ScheduleRequestError('invalid-response'); }
         const hasLessons = schedule.days.some(day => day.lessons.length > 0);
         schedule.scheduleName = candidate.label;
         schedule.scheduleTarget = {id: candidate.id, type: candidate.type};
+        if (options.personal) schedule.requestedPeriod = {start: start.format('DD.MM.YYYY'), end: end.format('DD.MM.YYYY')};
         if (hasLessons) return DealWithMeal(schedule);
         firstEmpty ??= schedule;
       }

@@ -193,6 +193,7 @@ export interface BARSSchedule{
   days: BARSScheduleCell[]
   scheduleName?: string
   scheduleTarget?: ScheduleTarget
+  requestedPeriod?: {start: string; end: string}
 }
 
 export interface BARSScheduleCell{
