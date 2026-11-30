@@ -183,6 +183,7 @@ type StudentAccountLoginAttempt = {
   authenticationPhase: StudentAccountAuthenticationPhase
   hasStudentData: boolean
   twoFactorRequestVerificationToken?: string
+  nextTwoFactorProviderIndex?: number
 }
 
 class SessionInvalidatedError extends Error {}
@@ -194,6 +195,9 @@ type UniversityRequestOptions = {
 type UniversityResponse = Pick<Response, 'status' | 'ok' | 'url' | 'headers' | 'text' | 'json'>;
 
 export type TwoFactorProviderTid = 1 | 2 | 3 | 4 | 5
+
+// TOTP, VK, MAX, temporary codes and Telegram, in order of delivery preference.
+const TWO_FACTOR_PROVIDERS: readonly TwoFactorProviderTid[] = [5, 2, 3, 4, 1]
 
 type SavedTemporary2FACode = {
   account: string
@@ -275,6 +279,7 @@ export default class BARS{
   private mPostOnlineDataTasks = new Map<string, PostOnlineDataTask>()
   private mLastRequested2FAProvider?: TwoFactorProviderTid
   private m2FACodeRequestPromise?: Promise<TwoFactorProviderTid | undefined>
+  private m2FACodeRequestAbortController?: AbortController
   private mBARSBrowserProfile?: BARSBrowserProfile
   private mScheduleRequests = new Set<AbortController>()
   private mSessionGeneration = 0
@@ -405,6 +410,10 @@ export default class BARS{
     this.UpdateMandatorySnapshot(emptyMandatoryQuestionnairesSnapshot(this.AutomaticQuestionnaireFilling))
     this.mSessionGeneration += 1
     this.mStudentAccountLoginAttempt = undefined
+    this.mLastRequested2FAProvider = undefined
+    this.m2FACodeRequestPromise = undefined
+    this.m2FACodeRequestAbortController?.abort()
+    this.m2FACodeRequestAbortController = undefined
     this.mBackgroundDataLoadPromise = undefined
     this.mBackgroundDataLoadGeneration = undefined
     this.mSectionFetches.clear()
@@ -1207,8 +1216,6 @@ export default class BARS{
     this.RotateBARSBrowserProfile()
     this.ClearBARSAccountData()
     this.mCredentials = {login: '', password: ''}
-    this.mLastRequested2FAProvider = undefined
-    this.m2FACodeRequestPromise = undefined
     this.SetLoginState('NOT_LOGGED_IN')
   }
 
@@ -1680,6 +1687,7 @@ export default class BARS{
       console.warn('Saved temporary 2FA code was rejected; falling back to configured providers')
       this.RotateBARSBrowserProfile()
       this.ClearSavedTemporary2FACode()
+      this.mLastRequested2FAProvider = undefined
       void this.Start2FACodeRequest()
       return 'NEED_2FA'
     }
@@ -1799,53 +1807,43 @@ export default class BARS{
   }
 
   public Login2FA(code: string): Promise<LoginResult> {
+    if (this.m2FACodeRequestPromise) return Promise.resolve('CANCELLED')
+    if (this.mAuthenticationPromise) return this.mAuthenticationPromise
     return this.TrackAuthentication(this.Submit2FACode(code, true))
   }
 
-  /**
-   * Запрашивает код только у следующего провайдера после неуспеха предыдущего.
-   * tid 1 — Telegram, 2 — ВКонтакте, 3 — MAX, 4 — временные коды, 5 — TOTP.
-   * Порядок 5 → 2 → 3 → 4 → 1 ставит первыми TOTP и VK как наиболее удобные
-   * независимые варианты, затем обязательный для многих MAX и временные коды;
-   * Telegram остаётся последним, поскольку сейчас доставка кодов из БАРС
-   * блокируется в РФ.
-   */
-  private async Request2FACode(generation: number): Promise<TwoFactorProviderTid | undefined> {
-    const providerOrder: TwoFactorProviderTid[] = [5, 2, 3, 4, 1]
-    this.mLastRequested2FAProvider = undefined
+  private async Request2FACode(attempt: StudentAccountLoginAttempt): Promise<TwoFactorProviderTid | undefined> {
+    for (const tid of TWO_FACTOR_PROVIDERS.slice(attempt.nextTwoFactorProviderIndex ?? 0)) {
+      await new Promise<void>(resolve => setTimeout(resolve, 100))
+      if (!this.IsCurrentStudentAccountAttempt(attempt)) return undefined
 
-    for (const tid of providerOrder) {
+      attempt.nextTwoFactorProviderIndex = (attempt.nextTwoFactorProviderIndex ?? 0) + 1
+      const controller = new AbortController()
+      this.m2FACodeRequestAbortController = controller
       try {
-        await new Promise<void>(resolve => setTimeout(resolve, 100));
-        if (!this.IsCurrentGeneration(generation)) {
-          return undefined
-        }
-        const response = await fetch(URLS.BARS_REQUEST_CODE + `?tid=${tid}`, {
-          method: "GET",
+        const response = await Timeout(15000, fetch(URLS.BARS_REQUEST_CODE + `?tid=${tid}`, {
+          method: 'GET',
           headers: this.GetBARSCommonHeaders(),
           credentials: 'include',
-        });
-        const text = await response.text();
-        if (!this.IsCurrentGeneration(generation)) {
-          return undefined
-        }
-        console.log(`2FA code ${tid} requested, res: ${text}`);
+          signal: controller.signal,
+        }).then(result => result.text()))
+        if (!this.IsCurrentStudentAccountAttempt(attempt)) return undefined
 
-        if (text.includes("success") && !text.includes("false")) {
+        if (response.includes('success') && !response.includes('false')) {
           this.mLastRequested2FAProvider = tid
           return tid
         }
 
-        // Проверяем на ошибку отправки и добавляем задержку перед следующей попыткой
-        if (text.toLowerCase().includes("ошибка при отправке")) {
-          console.warn(`2FA code ${tid} send error detected, waiting 10 seconds before next attempt`);
-          await new Promise<void>(resolve => setTimeout(resolve, 10000));
-          if (!this.IsCurrentGeneration(generation)) {
-            return undefined
-          }
+        if (response.toLowerCase().includes('ошибка при отправке')
+          && attempt.nextTwoFactorProviderIndex < TWO_FACTOR_PROVIDERS.length) {
+          await new Promise<void>(resolve => setTimeout(resolve, 10000))
         }
-      } catch (e: any) {
-        console.warn(`2FA code ${tid} request failed!`, e);
+      } catch {
+        if (!this.IsCurrentStudentAccountAttempt(attempt)) return undefined
+        console.warn(`2FA provider ${tid} request failed`)
+      } finally {
+        controller.abort()
+        if (this.m2FACodeRequestAbortController === controller) this.m2FACodeRequestAbortController = undefined
       }
     }
 
@@ -1853,12 +1851,30 @@ export default class BARS{
   }
 
   private Start2FACodeRequest(): Promise<TwoFactorProviderTid | undefined> {
-    this.m2FACodeRequestPromise = this.Request2FACode(this.mSessionGeneration)
-    return this.m2FACodeRequestPromise
+    if (this.m2FACodeRequestPromise) return this.m2FACodeRequestPromise
+    const attempt = this.mStudentAccountLoginAttempt
+    if (!attempt || attempt.authenticationPhase !== 'AWAITING_2FA') return Promise.resolve(undefined)
+
+    const request = this.Request2FACode(attempt)
+    this.m2FACodeRequestPromise = request
+    const settled = () => {
+      if (this.m2FACodeRequestPromise === request) this.m2FACodeRequestPromise = undefined
+    }
+    void request.then(settled, settled)
+    return request
   }
 
   public WaitFor2FACodeRequest(): Promise<TwoFactorProviderTid | undefined> {
     return this.m2FACodeRequestPromise ?? Promise.resolve(this.mLastRequested2FAProvider)
+  }
+
+  public RequestAnother2FAProvider(): Promise<TwoFactorProviderTid | undefined> {
+    if (!this.mLastRequested2FAProvider || this.mAuthenticationPromise) return Promise.resolve(undefined)
+    return this.Start2FACodeRequest()
+  }
+
+  public CancelTwoFactorLogin(): void {
+    if (this.mStudentAccountLoginAttempt?.authenticationPhase === 'AWAITING_2FA') this.BeginSessionGeneration()
   }
 
   public Login(creds: BARSCredentials, firstStart: boolean = true): Promise<LoginResult>{
@@ -1870,8 +1886,6 @@ export default class BARS{
     let isIncorrectLoginPassword = false
     const shouldPrepareLoginForm = !this.HasSavedCredentials()
     const attempt = this.BeginLoginAttempt(creds, firstStart)
-    this.mLastRequested2FAProvider = undefined
-    this.m2FACodeRequestPromise = undefined
     if(APP_CONFIG.TEST_MODE && Compare(APP_CONFIG.TEST_CREDS, creds)){
       // Alert.alert('Info', 'Entered test mode.')
       this.mCurrentData = require('../Common/TestData.json')

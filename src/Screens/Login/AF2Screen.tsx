@@ -1,18 +1,18 @@
 import {
     Alert,
-    Dimensions,
+    BackHandler,
     KeyboardAvoidingView, LayoutAnimation, Linking, Platform, ScrollView,
     Text, TouchableOpacity,
     View,
 } from "react-native";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import BARSAPI from "../../Common/Globals";
 import LoadingScreen from "../LoadingScreen/LoadingScreen";
 import {TextInput, useTheme} from "react-native-paper";
 import {withOpacity, CustomTheme} from "../../Themes/Themes";
 import {isBARSError} from "../../API/Error/Error";
 import Button from '../../Login/AuthButton';
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
 import FaIcon from "@react-native-vector-icons/fontisto/static";
 import { ListText } from "../Settings/Components.tsx";
 import type { TwoFactorProviderTid } from "../../API/BARS";
@@ -21,8 +21,11 @@ import {LOADING_PROGRESS_KEYS} from "../../Loading/LoadingProgressKeys";
 
 interface AF2ScreenProps {
     onBack: () => void;
+    visible?: boolean;
+    header?: React.ReactNode;
 }
 
+const PROVIDER_CHANGE_DELAY_MS = 3500
 const CODE_SENT_TO = 'Код отправлен в '
 const VK = 'VK'
 const MAX = 'MAX'
@@ -46,42 +49,80 @@ const Get2FACodeMessage = (tid: TwoFactorProviderTid): string => {
     }
 }
 
-const AF2Screen: React.FC<AF2ScreenProps> = (props) => {
+const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) => {
     const {colors} = useTheme<CustomTheme>()
     const [code, setCode] = useState('')
     const [showLoading, setShowLoading] = useState(false)
     const [showingHelp, setShowingHelp] = useState(false)
     const [codeProviderTid, setCodeProviderTid] = useState<TwoFactorProviderTid>()
     const [isCodeRequestFinished, setIsCodeRequestFinished] = useState(false)
-
-    let isMounted = false
-    useEffect(()=>{
-        isMounted = true
-        return ()=>{isMounted = false}
-    })
+    const [canChangeProvider, setCanChangeProvider] = useState(false)
+    const [changingProvider, setChangingProvider] = useState(false)
+    const [providersExhausted, setProvidersExhausted] = useState(false)
+    const active = useRef(true)
+    const busy = useRef(false)
 
     useEffect(() => {
-        let isActive = true
+        active.current = true
 
         void BARSAPI.WaitFor2FACodeRequest().then(tid => {
-            if (!isActive) return
+            if (!active.current) return
             setCodeProviderTid(tid)
             setIsCodeRequestFinished(true)
         })
 
-        return () => { isActive = false }
+        return () => { active.current = false }
     }, [])
+
+    useEffect(() => {
+        if (!codeProviderTid) return
+        const timer = setTimeout(() => setCanChangeProvider(true), PROVIDER_CHANGE_DELAY_MS)
+        return () => clearTimeout(timer)
+    }, [codeProviderTid])
+
+    const leaveChallenge = useCallback(() => {
+        active.current = false
+        BARSAPI.CancelTwoFactorLogin()
+        onBack()
+    }, [onBack])
+
+    useEffect(() => {
+        if (!visible) return
+        const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (showingHelp) setShowingHelp(false)
+            else leaveChallenge()
+            return true
+        })
+        return () => listener.remove()
+    }, [leaveChallenge, showingHelp, visible])
 
     const shHCb = ()=> {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
-        if(isMounted)setShowingHelp(p=>!p)
+        setShowingHelp(p=>!p)
+    }
+
+    const changeProvider = async () => {
+        if (!canChangeProvider || providersExhausted || busy.current) return
+        busy.current = true
+        setChangingProvider(true)
+        const tid = await BARSAPI.RequestAnother2FAProvider()
+        if (!active.current) return
+
+        busy.current = false
+        setChangingProvider(false)
+        if (tid) {
+            setCanChangeProvider(false)
+            setCodeProviderTid(tid)
+            setCode('')
+        } else {
+            setProvidersExhausted(true)
+        }
     }
 
     const Help: React.FC<{onBack: ()=>void}> = (props) => {
         const {colors} = useTheme<CustomTheme>()
-        const insets = useSafeAreaInsets();
         return (
-          <SafeAreaView style={{flex: 1, width: '90%', minHeight: (Dimensions.get("window").height * 0.7), borderRadius: 5, paddingTop: insets.top, paddingBottom: insets.bottom + 36, alignSelf: 'center', justifyContent: 'flex-start'}}>
+          <View style={{flex: 1, width: '90%', maxWidth: 520, alignSelf: 'center', paddingBottom: 12}}>
               <ScrollView style={{flex: 1, width: '100%'}}>
                   <Text style={{padding: '2%', fontSize: 16, fontWeight: 'bold', color: withOpacity(colors.text, 80)}}>
                       Введите код подтверждения из источника, который будет указан - он должен прийти вам через бота БАРС МЭИ в Telegram/MAX, в ЛС ВК от сообщества БАРС МЭИ, либо быть доступен в вашем приложении для аутентификации(TOTP)/быть у вас на руках(если получили временный).
@@ -121,23 +162,31 @@ const AF2Screen: React.FC<AF2ScreenProps> = (props) => {
                       Если всё это не помогает, свяжитесь с разработчиком по кнопке "Поддержка".
                   </Text>
               </ScrollView>
-              <Button title={'Назад'} onPress={props.onBack.bind(this)} style={{marginTop: '2%', marginBottom: 36, alignSelf: 'center', width: '60%', aspectRatio: 4.8}}/>
-          </SafeAreaView>
+              <Button title={'Назад'} onPress={props.onBack} style={{marginTop: 8, alignSelf: 'center', width: '60%', minHeight: 44}}/>
+          </View>
         )
     }
 
     const handleLogin = () => {
-        if (!codeProviderTid || !code.trim()) return
+        if (!codeProviderTid || !code.trim() || busy.current) return
 
+        busy.current = true
         const progress = loadingProgressService.start(
             LOADING_PROGRESS_KEYS.twoFactor,
             'Проверка кода подтверждения...',
         )
         LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
         setShowLoading(true)
-        setTimeout(() => {
-            loadingProgressService.advance(progress, 'Получение основных данных студента...')
-            BARSAPI.Login2FA(code).then((r) => {
+        loadingProgressService.advance(progress, 'Получение основных данных студента...')
+        void BARSAPI.Login2FA(code.trim()).then(r => {
+            if (!active.current || r === 'CANCELLED') {
+                loadingProgressService.fail(progress)
+                if (active.current) {
+                    busy.current = false
+                    setShowLoading(false)
+                }
+                return
+            }
             if (r === 'QUESTIONNAIRES_REQUIRED') {
                 loadingProgressService.complete(progress)
                 return
@@ -147,33 +196,29 @@ const AF2Screen: React.FC<AF2ScreenProps> = (props) => {
                 BARSAPI.EnterStudentsNotFoundState()
                 return
             }
-            if (r === 'CANCELLED') {
-                loadingProgressService.fail(progress)
-                return
-            }
             if (r === 'ONLINE') {
                 loadingProgressService.complete(progress)
                 void BARSAPI.LoadOnlineData()
             }
         }, (e: any) => {
             loadingProgressService.fail(progress)
+            if (!active.current) return
+            busy.current = false
             LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
             setShowLoading(false)
             if (isBARSError(e) && e.message.includes("Не удалось войти с использованием двухфакторной аутентификации")) {
                 Alert.alert('Ошибка!', e.message)
-                props.onBack()
+                leaveChallenge()
             } else {
                 Alert.alert('Ошибка!', isBARSError(e) ? e.message : e.toString())
-                BARSAPI.SetLoginState('NOT_LOGGED_IN')
             }
         })
-        }, 250)
     }
 
     if (showLoading) return <LoadingScreen progressKey={LOADING_PROGRESS_KEYS.twoFactor} fallbackLabel={'Проверка кода подтверждения...'}/>
     if (showingHelp) return <Help onBack={shHCb}/>
 
-    const canSubmit = Boolean(codeProviderTid && code.trim())
+    const canSubmit = Boolean(codeProviderTid && code.trim() && !changingProvider)
     const codeRequestMessage = codeProviderTid
         ? Get2FACodeMessage(codeProviderTid)
         : isCodeRequestFinished
@@ -188,11 +233,11 @@ const AF2Screen: React.FC<AF2ScreenProps> = (props) => {
             keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             keyboardShouldPersistTaps="handled"
           >
-          <View style={{width: '90%', maxWidth: 400, marginTop: '10%'}}>
+          {header}
+          <View style={{width: '90%', maxWidth: 400, paddingTop: 16, gap: 12}}>
             <Text style={{
                 fontWeight: 'bold',
                 fontSize: 20,
-                marginBottom: '5%',
                 color: withOpacity(colors.text, 90),
                 textAlign: 'center'
             }}>
@@ -201,7 +246,6 @@ const AF2Screen: React.FC<AF2ScreenProps> = (props) => {
             <Text style={{
                 fontSize: 16,
                 fontWeight: 'bold',
-                marginBottom: '2%',
                 color: withOpacity(codeProviderTid ? colors.text : colors.warning, 85),
                 textAlign: 'center'
             }}>
@@ -210,6 +254,7 @@ const AF2Screen: React.FC<AF2ScreenProps> = (props) => {
             <TextInput
                 onChangeText={t => setCode(t)}
                 value={code}
+                editable={Boolean(codeProviderTid) && !changingProvider}
                 textColor={colors.text}
                 placeholder={'Код подтверждения'}
                 keyboardType={'number-pad'}
@@ -220,14 +265,22 @@ const AF2Screen: React.FC<AF2ScreenProps> = (props) => {
                 style={{backgroundColor: colors.background, borderRadius: 0}}
                 theme={{colors}}
             />
-            <View style={{height: '7%'}}/>
-            <View style={{marginBottom: '4%', flexDirection: 'row', width: '90%', alignSelf: 'center', justifyContent: 'space-between'}}>
-                <View style={{ flexDirection: 'column',  width: '66%', alignSelf: 'flex-start', alignItems: 'flex-start'}}>
-                    <Button disabled={!canSubmit} title={'Войти'} onPress={handleLogin} style={{ width: '100%', aspectRatio: 4.8, marginVertical: '5%' }}/>
-                    <Button title={'Назад'} onPress={props.onBack} style={{ width: '66%', aspectRatio: 4.8, marginVertical: '5%' }}/>
-                </View>
-                <Button icon={'question'} onPress={shHCb} style={{alignSelf: 'flex-start', width: '20%', aspectRatio: 1, marginVertical: '3%'}}/>
+            <View style={{flexDirection: 'row', gap: 12}}>
+                <AnimatedActionButton disabled={!canSubmit} icon="login" title="Войти"
+                    visible={visible} onPress={handleLogin}/>
+                <Button icon={'question'} onPress={shHCb} style={{width: 56, minHeight: 56}}/>
             </View>
+            {codeProviderTid && <Button
+                title={changingProvider ? 'Запрашиваем код…' : 'Запросить через другого провайдера'}
+                disabled={!canChangeProvider || changingProvider || providersExhausted}
+                onPress={() => { void changeProvider() }}
+                style={{minHeight: 48, padding: 8}}
+            />}
+            {providersExhausted && <Text accessibilityLiveRegion="polite" style={{textAlign: 'center', color: colors.warning}}>
+                Других доступных провайдеров нет
+            </Text>}
+            <Button title={'Назад'} onPress={leaveChallenge}
+                style={{minHeight: 44, padding: 8, alignSelf: 'flex-start', width: '50%'}}/>
           </View>
           </ScrollView>
         </KeyboardAvoidingView>

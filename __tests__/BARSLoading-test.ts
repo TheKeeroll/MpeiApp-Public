@@ -357,6 +357,72 @@ describe('BARS core and background loading', () => {
     }
   });
 
+  it('continues the current 2FA provider list and keeps the selected provider if the list runs out', async () => {
+    jest.useFakeTimers();
+    const previousFetch = globalThis.fetch;
+    const requested: string[] = [];
+    globalThis.fetch = jest.fn(async (url: string) => {
+      const tid = url.split('tid=')[1]!;
+      requested.push(tid);
+      return {text: async () => ['5', '3'].includes(tid) ? '{"success":true}' : '{"success":false}'};
+    }) as unknown as typeof fetch;
+    try {
+      const bars = new BARS();
+      const attempt = bars.BeginLoginAttempt({login: 'student', password: 'password'}, true);
+      await expect(bars.HandleTwoFactorChallenge()).resolves.toBe('NEED_2FA');
+      const initial = bars.WaitFor2FACodeRequest();
+      await jest.advanceTimersByTimeAsync(100);
+      await expect(initial).resolves.toBe(5);
+
+      const next = bars.RequestAnother2FAProvider();
+      expect(bars.RequestAnother2FAProvider()).toBe(next);
+      await expect(bars.Login2FA('1234')).resolves.toBe('CANCELLED');
+      await jest.advanceTimersByTimeAsync(200);
+      await expect(next).resolves.toBe(3);
+
+      const last = bars.RequestAnother2FAProvider();
+      await jest.advanceTimersByTimeAsync(200);
+      await expect(last).resolves.toBeUndefined();
+      await expect(bars.WaitFor2FACodeRequest()).resolves.toBe(3);
+      expect(attempt.nextTwoFactorProviderIndex).toBe(5);
+      expect(requested).toEqual(['5', '2', '3', '4', '1']);
+    } finally {
+      globalThis.fetch = previousFetch;
+      jest.useRealTimers();
+    }
+  });
+
+  it('cancels the in-flight provider request when the challenge is closed and resets the list for the next account', async () => {
+    jest.useFakeTimers();
+    const previousFetch = globalThis.fetch;
+    const pending = deferred<{text: () => Promise<string>}>();
+    const request = jest.fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({text: async () => '{"success":true}'});
+    globalThis.fetch = request as typeof fetch;
+    try {
+      const bars = new BARS();
+      bars.BeginLoginAttempt({login: 'first', password: 'password'}, true);
+      await bars.HandleTwoFactorChallenge();
+      const abandoned = bars.WaitFor2FACodeRequest();
+      await jest.advanceTimersByTimeAsync(100);
+      bars.CancelTwoFactorLogin();
+      expect(request.mock.calls[0][1].signal.aborted).toBe(true);
+
+      bars.BeginLoginAttempt({login: 'second', password: 'password'}, true);
+      await bars.HandleTwoFactorChallenge();
+      const current = bars.WaitFor2FACodeRequest();
+      pending.resolve({text: async () => '{"success":true}'});
+      await expect(abandoned).resolves.toBeUndefined();
+      await jest.advanceTimersByTimeAsync(100);
+      await expect(current).resolves.toBe(5);
+      expect(request.mock.calls.map(([url]) => url.split('tid=')[1])).toEqual(['5', '5']);
+    } finally {
+      globalThis.fetch = previousFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it('skips the login-form request for saved credentials but keeps StopOpenDefault', async () => {
     const previousFetch = globalThis.fetch;
     const fetchMock = jest.fn()
