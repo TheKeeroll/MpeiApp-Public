@@ -8,24 +8,18 @@ import {
     Text,
     TouchableOpacity,
     View,
-    PermissionsAndroid, Alert, LayoutChangeEvent, Dimensions, HostInstance,
+    PermissionsAndroid, Alert, LayoutChangeEvent, Dimensions, HostInstance, type ImageSourcePropType,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Switch, useTheme } from "react-native-paper";
 import {SCREEN_SIZE} from "../../Common/Constants";
-// @ts-expect-error
-import * as FIcon from "react-native-vector-icons/Feather";
-// @ts-expect-error
-import * as FA5Icon from 'react-native-vector-icons/FontAwesome5'
-// @ts-expect-error
-import * as MtIcons from "react-native-vector-icons/MaterialIcons";
-// @ts-expect-error
-import * as IonIcon from 'react-native-vector-icons/Ionicons';
+import FIcon from "@react-native-vector-icons/feather/static";
+import FA5Icon from "@react-native-vector-icons/fontawesome5/static"
+import MtIcons from "@react-native-vector-icons/material-icons/static";
+import IonIcon from "@react-native-vector-icons/ionicons/static";
 
 import Geolocation from 'react-native-geolocation-service';
 import {withOpacity, CustomTheme} from "../../Themes/Themes";
-// @ts-expect-error
-import {ImageSource} from "react-native-vector-icons/Icon";
 
 import { YANDEX_MAPS_API_KEY } from '../../config/Secrets';
 import mapPoints from './MapPoints.json';
@@ -67,7 +61,7 @@ const FadeInView: React.FC<React.ComponentProps<typeof View>> = (props) => {
     return <Animated.View {...props} collapsable={false} style={[props.style, {opacity}]}/>;
 };
 
-const GetUniqueFoodIcon: ImageSource = (place: Place) => {
+const GetUniqueFoodIcon = (place: Place): ImageSourcePropType => {
     if(place.category != 'Еда') throw new Error('GetUniqueFoodIcon: passed non food')
 
     const ICONS = {
@@ -86,7 +80,7 @@ const GetUniqueFoodIcon: ImageSource = (place: Place) => {
     return typeof place.uniqueIcon != 'undefined' ? (ICONS as any)[place.uniqueIcon] : require('../../../assets/images/MapMarkers/food.webp')
 }
 
-const GetUniqueInterestsIcon: ImageSource = (place: Place) => {
+const GetUniqueInterestsIcon = (place: Place): ImageSourcePropType => {
     if(place.category != 'Точки интереса') throw new Error('GetUniqueInterestsIcon: passed non interests')
 
     const ICONS = {
@@ -99,7 +93,7 @@ const GetUniqueInterestsIcon: ImageSource = (place: Place) => {
     return typeof place.uniqueIcon != 'undefined' ? (ICONS as any)[place.uniqueIcon] : require('../../../assets/images/MapMarkers/star.webp')
 }
 
-const GetUniqueCorpsIcon: ImageSource = (place: Place) => {
+const GetUniqueCorpsIcon = (place: Place): ImageSourcePropType => {
     if(place.category != 'Корпуса') throw new Error('GetUniqueCorpsIcon: passed non corps')
 
     const ICONS = {
@@ -254,7 +248,7 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
 
     const GetCategoryIcon: React.FC<{category: PlaceCategory}> = (props) => {
         const {colors} = useTheme<CustomTheme>()
-        let name = ''
+        let name: React.ComponentProps<typeof IonIcon>['name'] = 'school'
         switch (props.category){
             case "Общежития": name = 'home'; break;
             case "Еда": name = 'fast-food'; break;
@@ -263,8 +257,8 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
         }
         return (
           props.category == 'Корпуса' ?
-            <FA5Icon.default name={'school'} color={colors.text} size={25}/>
-            :<IonIcon.default name={name} color={colors.text} size={25}/>
+            <FA5Icon name={'school'} iconStyle="solid" color={colors.text} size={25}/>
+            :<IonIcon name={name} color={colors.text} size={25}/>
         )
     }
 
@@ -354,7 +348,7 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
                       setSelectedCategory('main')
                   }
               }} style={{marginVertical: 10, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', borderRadius: 5, backgroundColor: colors.primary}}>
-                  <MtIcons.default size={40} color={colors.text} name={'navigate-before'} adjustsFontSizeToFit/>
+                  <MtIcons size={40} color={colors.text} name={'navigate-before'} adjustsFontSizeToFit/>
                   <Text style={{marginRight: 10, color: colors.text, fontSize: 15}}>{selectedCategory != 'main' ? 'Назад' : 'Свернуть'}</Text>
               </TouchableOpacity>
 
@@ -639,7 +633,7 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
             }
             <Search onNavigate={NavigateToPoint.bind(this)}/>
             <TouchableOpacity disabled={!locationAccess} onPress={FocusOnUser} style={[Styles.focusOnUserBtn, {backgroundColor: colors.primary, opacity: !locationAccess ? .3 : 1}]}>
-                <FIcon.default name={'navigation'} size={30} adjustsFontSizeToFit color={colors.text}/>
+                <FIcon name={'navigation'} size={30} adjustsFontSizeToFit color={colors.text}/>
             </TouchableOpacity>
             <TouchableOpacity onPress={()=>{
                 map.current!.getCameraPosition((camPos:any)=>{

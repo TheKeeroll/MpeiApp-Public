@@ -37,12 +37,11 @@ test('takes at most four distinct, nonempty links and keeps single-link compatib
 });
 
 test('selected logos and the neutral link exist in the installed icon fonts', () => {
-  const glyphs = require('react-native-vector-icons/glyphmaps/FontAwesome5Free.json');
-  const families = require('react-native-vector-icons/glyphmaps/FontAwesome5Free_meta.json');
+  const brands = require('../node_modules/@react-native-vector-icons/fontawesome5/glyphmaps/FontAwesome5_brand.json');
+  const solid = require('../node_modules/@react-native-vector-icons/fontawesome5/glyphmaps/FontAwesome5_solid.json');
   for (const url of ['https://vk.ru/p', 'https://t.me/p', 'https://instagram.com/p', 'https://youtube.com/@p', 'https://tiktok.com/@p', 'https://example.org/p']) {
     const link = resolveProfileLink(url);
-    expect(glyphs[link.icon]).toEqual(expect.any(Number));
-    expect(families[link.platform === 'link' ? 'solid' : 'brands']).toContain(link.icon);
+    expect((link.platform === 'link' ? solid : brands)[link.icon]).toEqual(expect.any(Number));
   }
 });
 

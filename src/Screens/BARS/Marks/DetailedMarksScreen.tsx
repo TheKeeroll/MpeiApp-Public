@@ -13,8 +13,7 @@ import {BARSDiscipline, KM, Mark} from "../../../API/DataTypes";
 import {CustomTheme, MarkToColor, withOpacity} from "../../../Themes/Themes";
 import {useTheme} from "react-native-paper";
 import BARSAPI from "../../../Common/Globals";
-// @ts-expect-error
-import * as MtIcons from "react-native-vector-icons/MaterialIcons";
+import MtIcons from "@react-native-vector-icons/material-icons/static";
 import {SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {AD_PLACEMENTS, useAds} from "../../../Ads/AdsProvider";
 import StickyBannerSlot from "../../../Ads/StickyBannerSlot";
@@ -187,7 +186,7 @@ const DetailedMarksScreen: React.FC<{navigation: any, route: any}> = (props) => 
             {Platform.OS == 'ios' &&
               <TouchableOpacity onPress={()=>props.navigation.goBack()}
                                 style={{height: 40, width: 90, borderRadius: 5, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', backgroundColor: colors.primary, position: 'absolute', top: insets.top, left: 5}}>
-                  <MtIcons.default size={40} color={colors.text} name={'navigate-before'} adjustsFontSizeToFit/>
+                  <MtIcons size={40} color={colors.text} name={'navigate-before'} adjustsFontSizeToFit/>
               </TouchableOpacity>
             }
             <Header/>

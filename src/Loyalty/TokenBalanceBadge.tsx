@@ -2,8 +2,7 @@ import React from 'react';
 import {Animated, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useTheme} from 'react-native-paper';
-// @ts-expect-error
-import * as MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import MaterialIcons from "@react-native-vector-icons/material-icons/static";
 import {withOpacity, type CustomTheme} from '../Themes/Themes';
 import {useLoyalty} from './LoyaltyProvider';
 
@@ -52,7 +51,7 @@ const TokenBalanceBadge: React.FC = () => {
       }}
     >
       <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'center'}}>
-        <MaterialIcons.default name="loyalty" size={18} color={colors.textUnderline}/>
+        <MaterialIcons name="loyalty" size={18} color={colors.textUnderline}/>
         <Text style={{marginLeft: 4, color: colors.text, fontWeight: 'bold', fontSize: 16}}>
           {displayedBalance}
         </Text>

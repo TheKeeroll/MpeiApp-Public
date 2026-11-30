@@ -53,8 +53,8 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: ({children}: React.PropsWithChildren) => <>{children}</>,
   SafeAreaView: ({children}: React.PropsWithChildren) => <>{children}</>,
 }));
-jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'PrivacyIcon');
-jest.mock('react-native-vector-icons/MaterialIcons', () => 'SettingsIcon');
+jest.mock('@react-native-vector-icons/material-design-icons/static', () => 'PrivacyIcon');
+jest.mock('@react-native-vector-icons/material-icons/static', () => 'SettingsIcon');
 
 let ads: ReturnType<typeof useAds>;
 const Probe = () => { ads = useAds(); return <AdPrivacySettingsButton/>; };

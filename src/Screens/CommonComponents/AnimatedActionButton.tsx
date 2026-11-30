@@ -1,13 +1,12 @@
 import React from 'react';
 import {AccessibilityInfo, Animated, AppState, StyleSheet, Text, TouchableOpacity} from 'react-native';
 import {useTheme} from 'react-native-paper';
-// @ts-expect-error The bundled icon package has no type declarations.
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import Icon from "@react-native-vector-icons/material-design-icons/static";
 import {type CustomTheme, withOpacity} from '../../Themes/Themes';
 
 const AnimatedActionButton: React.FC<{
   title: string;
-  icon: string;
+  icon: React.ComponentProps<typeof Icon>['name'];
   disabled?: boolean;
   onPress: () => void;
 }> = ({title, icon, disabled = false, onPress}) => {

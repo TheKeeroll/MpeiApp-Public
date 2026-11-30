@@ -10,7 +10,7 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('react-native-paper', () => ({useTheme: () => ({colors: {primary: '#222222', accent: '#ffffff'}})}));
 jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}));
-jest.mock('react-native-vector-icons/MaterialIcons', () => ({__esModule: true, default: () => null}));
+jest.mock('@react-native-vector-icons/material-icons/static', () => ({__esModule: true, default: () => null}));
 
 const DragoNetPromoBanner = require('../src/Vpn/DragoNetPromoBanner').default;
 const {dragoNetPromoService} = require('../src/Vpn/DragoNetPromoService');

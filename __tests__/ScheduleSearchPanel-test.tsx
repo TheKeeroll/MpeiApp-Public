@@ -7,7 +7,7 @@ let mockLibrary: ScheduleSearchLibrary;
 jest.mock('react-native-paper', () => ({TextInput: require('react-native').TextInput,
   useTheme: () => ({colors: {surface: '#333333', background: '#222222', text: '#ffffff', textUnderline: '#00ff00'}})}));
 jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}));
-jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('@react-native-vector-icons/material-design-icons/static', () => 'Icon');
 jest.mock('../src/Loyalty/DailyUsageBadge', () => 'DailyUsageBadge');
 jest.mock('../src/Schedule/useScheduleSearchLibrary', () => ({useScheduleSearchLibrary: () => ({store: mockLibrary,
   ...require('react').useSyncExternalStore(mockLibrary.subscribe, mockLibrary.getSnapshot, mockLibrary.getSnapshot)})}));

@@ -1620,6 +1620,15 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - react-native-vector-icons-ant-design (14.0.0)
+  - react-native-vector-icons-entypo (14.0.0)
+  - react-native-vector-icons-feather (14.0.0)
+  - react-native-vector-icons-fontawesome (14.0.0)
+  - react-native-vector-icons-fontawesome5 (14.0.0)
+  - react-native-vector-icons-fontisto (14.0.0)
+  - react-native-vector-icons-ionicons (14.0.0)
+  - react-native-vector-icons-material-design-icons (14.0.0)
+  - react-native-vector-icons-material-icons (14.0.0)
   - react-native-webview (13.16.0):
     - hermes-engine
     - RCTRequired
@@ -2238,29 +2247,6 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - RNVectorIcons (10.3.0):
-    - hermes-engine
-    - RCTRequired
-    - RCTTypeSafety
-    - React-bridging
-    - React-Core
-    - React-Core-prebuilt
-    - React-cxxstableapi
-    - React-debug
-    - React-Fabric
-    - React-featureflags
-    - React-graphics
-    - React-ImageManager
-    - React-jsi
-    - React-NativeModulesApple
-    - React-RCTFabric
-    - React-renderercss
-    - React-rendererdebug
-    - React-utils
-    - ReactCodegen
-    - ReactCommon/turbomodule/core
-    - ReactNativeDependencies
-    - Yoga
   - RNWorklets (0.13.1):
     - hermes-engine
     - RCTRequired
@@ -2439,6 +2425,15 @@ DEPENDENCIES:
   - react-native-geolocation-service (from `../node_modules/react-native-geolocation-service`)
   - "react-native-netinfo (from `../node_modules/@react-native-community/netinfo`)"
   - react-native-safe-area-context (from `../node_modules/react-native-safe-area-context`)
+  - "react-native-vector-icons-ant-design (from `../node_modules/@react-native-vector-icons/ant-design`)"
+  - "react-native-vector-icons-entypo (from `../node_modules/@react-native-vector-icons/entypo`)"
+  - "react-native-vector-icons-feather (from `../node_modules/@react-native-vector-icons/feather`)"
+  - "react-native-vector-icons-fontawesome (from `../node_modules/@react-native-vector-icons/fontawesome`)"
+  - "react-native-vector-icons-fontawesome5 (from `../node_modules/@react-native-vector-icons/fontawesome5`)"
+  - "react-native-vector-icons-fontisto (from `../node_modules/@react-native-vector-icons/fontisto`)"
+  - "react-native-vector-icons-ionicons (from `../node_modules/@react-native-vector-icons/ionicons`)"
+  - "react-native-vector-icons-material-design-icons (from `../node_modules/@react-native-vector-icons/material-design-icons`)"
+  - "react-native-vector-icons-material-icons (from `../node_modules/@react-native-vector-icons/material-icons`)"
   - react-native-webview (from `../node_modules/react-native-webview`)
   - React-NativeModulesApple (from `../node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios`)
   - React-networking (from `../node_modules/react-native/ReactCommon/react/networking`)
@@ -2483,7 +2478,6 @@ DEPENDENCIES:
   - RNReactNativeSharedGroupPreferences (from `../node_modules/react-native-shared-group-preferences`)
   - RNReanimated (from `../node_modules/react-native-reanimated`)
   - RNScreens (from `../node_modules/react-native-screens`)
-  - RNVectorIcons (from `../node_modules/react-native-vector-icons`)
   - RNWorklets (from `../node_modules/react-native-worklets`)
   - RNYamap (from `../node_modules/react-native-yamap`)
   - SocketRocket (from `build/rndeps-facades/SocketRocket`)
@@ -2634,6 +2628,24 @@ EXTERNAL SOURCES:
     :path: "../node_modules/@react-native-community/netinfo"
   react-native-safe-area-context:
     :path: "../node_modules/react-native-safe-area-context"
+  react-native-vector-icons-ant-design:
+    :path: "../node_modules/@react-native-vector-icons/ant-design"
+  react-native-vector-icons-entypo:
+    :path: "../node_modules/@react-native-vector-icons/entypo"
+  react-native-vector-icons-feather:
+    :path: "../node_modules/@react-native-vector-icons/feather"
+  react-native-vector-icons-fontawesome:
+    :path: "../node_modules/@react-native-vector-icons/fontawesome"
+  react-native-vector-icons-fontawesome5:
+    :path: "../node_modules/@react-native-vector-icons/fontawesome5"
+  react-native-vector-icons-fontisto:
+    :path: "../node_modules/@react-native-vector-icons/fontisto"
+  react-native-vector-icons-ionicons:
+    :path: "../node_modules/@react-native-vector-icons/ionicons"
+  react-native-vector-icons-material-design-icons:
+    :path: "../node_modules/@react-native-vector-icons/material-design-icons"
+  react-native-vector-icons-material-icons:
+    :path: "../node_modules/@react-native-vector-icons/material-icons"
   react-native-webview:
     :path: "../node_modules/react-native-webview"
   React-NativeModulesApple:
@@ -2722,8 +2734,6 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native-reanimated"
   RNScreens:
     :path: "../node_modules/react-native-screens"
-  RNVectorIcons:
-    :path: "../node_modules/react-native-vector-icons"
   RNWorklets:
     :path: "../node_modules/react-native-worklets"
   RNYamap:
@@ -2820,6 +2830,15 @@ SPEC CHECKSUMS:
   react-native-geolocation-service: 32b2c2a3b91e70ce2a8d0c684801aaeb0a07e0ec
   react-native-netinfo: cec9c4e86083cb5b6aba0e0711f563e2fbbff187
   react-native-safe-area-context: 949375a80dca43886b96574e6c97a0c5b37a479c
+  react-native-vector-icons-ant-design: ecd62af13df1263c7aedfe871412bd0c6ddf4b9f
+  react-native-vector-icons-entypo: bd0450b97e06471add0f92fa8aae812e2de359a0
+  react-native-vector-icons-feather: 32f485a696f1ac4c3e17216782e7b26475e9e6d4
+  react-native-vector-icons-fontawesome: d62f292e7256c0047d415a1da58955fae1e32162
+  react-native-vector-icons-fontawesome5: 8fcd545fe7321298a1783f8ca57753a1b8ff1b3f
+  react-native-vector-icons-fontisto: 3f21607e206a288f5d8813cca36a639769b2492a
+  react-native-vector-icons-ionicons: 5eb068ae5d46f771670147bf2bd08a09d9ad308a
+  react-native-vector-icons-material-design-icons: 811f6c4447a60d8a66394644093dcffdc546772f
+  react-native-vector-icons-material-icons: c62c72e4fa041a49e2cab6c760e4cb5c1343acb3
   react-native-webview: a612e9e783eb41035915897e02d196d9aa6d37c3
   React-NativeModulesApple: 8cfb2f308f48c48068c96b932e7f0e4297c23342
   React-networking: 3325cf73ecbdaacab0da91260b094baf36061a56
@@ -2864,7 +2883,6 @@ SPEC CHECKSUMS:
   RNReactNativeSharedGroupPreferences: d4869af3c7757405b6b5ac633d0ef5f9886a9be7
   RNReanimated: 3018727dbf272754d0f31ef73f619e49ade7baf0
   RNScreens: 1b386604ba6e45b594cb15714a078d7dca096211
-  RNVectorIcons: 8e7890bf2ce85e41df79133e7778070c37dc8d70
   RNWorklets: c05b04d721cccc1d44182425cd09efeddb6b1bbe
   RNYamap: 6ba7967d11110d58770b9efebe47adaa376e307c
   SocketRocket: 37aec555668fb852ec12e3c0de59a86ca58f0871
@@ -2874,6 +2892,6 @@ SPEC CHECKSUMS:
   YandexMobileAds: c1fc595860945630cc0ed0ebed1fa23ab6c5ce17
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e
 
-PODFILE CHECKSUM: 7a3a1fb99f0e698d7f02ca287ab3d0e3477625bb
+PODFILE CHECKSUM: 41b1621c62bce39c9f742bd876181e1a8c0c76e3
 
 COCOAPODS: 1.17.0

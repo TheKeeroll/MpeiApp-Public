@@ -49,10 +49,10 @@ jest.mock('../src/Screens/LoadingScreen/LoadingScreen.tsx', () => () => null);
 jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}));
 jest.mock('../src/Common/Constants', () => ({SCREEN_SIZE: {width: 400, height: 800}}));
 jest.mock('../src/config/Secrets', () => ({YANDEX_MAPS_API_KEY: 'test-key'}));
-jest.mock('react-native-vector-icons/Feather', () => () => null);
-jest.mock('react-native-vector-icons/FontAwesome5', () => () => null);
-jest.mock('react-native-vector-icons/MaterialIcons', () => () => null);
-jest.mock('react-native-vector-icons/Ionicons', () => () => null);
+jest.mock('@react-native-vector-icons/feather/static', () => () => null);
+jest.mock('@react-native-vector-icons/fontawesome5/static', () => () => null);
+jest.mock('@react-native-vector-icons/material-icons/static', () => () => null);
+jest.mock('@react-native-vector-icons/ionicons/static', () => () => null);
 
 const MapScreen = require('../src/Screens/Map/MapScreen').default;
 const hostType = (name: string) => name as React.ElementType;

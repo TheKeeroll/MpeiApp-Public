@@ -1,12 +1,9 @@
 import React from "react";
 import {createBottomTabNavigator} from "@react-navigation/bottom-tabs";
 import {View, Text, Platform} from "react-native";
-// @ts-expect-error
-import * as FIcon from 'react-native-vector-icons/Feather'
-// @ts-expect-error
-import * as MCIcon from 'react-native-vector-icons/MaterialCommunityIcons'
-// @ts-expect-error
-import * as MtIcon from 'react-native-vector-icons/MaterialIcons'
+import FIcon from "@react-native-vector-icons/feather/static"
+import MCIcon from "@react-native-vector-icons/material-design-icons/static"
+import MtIcon from "@react-native-vector-icons/material-icons/static"
 import MapScreen from './Map/MapScreen'
 import BARSDrawer from "./BARS/BARSDrawer";
 import ScheduleStack from "./Schedule/ScheduleStack";
@@ -47,7 +44,7 @@ const Navigator:React.FC = () => {
                 options={{
                   title: 'Почта',
                   tabBarActiveTintColor: colors.textUnderline,
-                  tabBarIcon: () => <FIcon.default name="mail" size={25} color={colors.text}/>,
+                  tabBarIcon: () => <FIcon name="mail" size={25} color={colors.text}/>,
                 }}
             />
             <Stack.Screen
@@ -56,7 +53,7 @@ const Navigator:React.FC = () => {
                   options={{
                       title: 'Карта',
                       tabBarActiveTintColor: colors.textUnderline,
-                      tabBarIcon: ()=><FIcon.default name={'map-pin'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                      tabBarIcon: ()=><FIcon name={'map-pin'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                   }}
             />
             <Stack.Screen
@@ -65,7 +62,7 @@ const Navigator:React.FC = () => {
                 options={{
                   title: 'QR-Сканер',
                   tabBarActiveTintColor: colors.textUnderline,
-                  tabBarIcon: ()=><MCIcon.default name={'qrcode-scan'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                  tabBarIcon: ()=><MCIcon name={'qrcode-scan'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
             />
             <Stack.Screen
@@ -74,7 +71,7 @@ const Navigator:React.FC = () => {
                 options={{
                   title: 'Расписание',
                     tabBarActiveTintColor: colors.textUnderline,
-                  tabBarIcon: ()=><FIcon.default name={'calendar'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                  tabBarIcon: ()=><FIcon name={'calendar'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
                 />
             <Stack.Screen
@@ -83,7 +80,7 @@ const Navigator:React.FC = () => {
                 options={{
                   title: 'Прочее',
                     tabBarActiveTintColor: colors.textUnderline,
-                  tabBarIcon: ()=><MtIcon.default name={'miscellaneous-services'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                  tabBarIcon: ()=><MtIcon name={'miscellaneous-services'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
             />
         </Stack.Navigator>

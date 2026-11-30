@@ -2,8 +2,7 @@ import React from 'react';
 import {AppState, Image, StyleSheet, Text, TouchableOpacity, View, type LayoutChangeEvent} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {useTheme} from 'react-native-paper';
-// @ts-expect-error
-import * as MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import MaterialIcons from "@react-native-vector-icons/material-icons/static";
 import {withOpacity, type CustomTheme} from '../Themes/Themes';
 import {dragoNetPromoService, type DragoNetPromoOpportunity} from './DragoNetPromoService';
 import {DragoNetPromoImpressionTracker, getVisibleAreaFraction, isDragoNetPromoRouteVisible, type WindowRect} from './DragoNetPromoVisibility';
@@ -92,7 +91,7 @@ const DragoNetPromoBanner: React.FC<PromoViewport & {opportunity: DragoNetPromoO
               <Text style={{flexGrow: 1, flexBasis: 150, color: '#FFFFFF', fontSize: 12, lineHeight: 16}}>сервисы РФ доступны без отключения VPN</Text>
               <View style={{flexDirection: 'row', alignItems: 'center', gap: 4}}>
                 <Text style={{color: colors.accent, fontSize: 13, fontWeight: 'bold'}}>от 80 ₽/месяц</Text>
-                <MaterialIcons.default name="chevron-right" size={20} color={colors.accent}/>
+                <MaterialIcons name="chevron-right" size={20} color={colors.accent}/>
               </View>
             </View>
           </View>

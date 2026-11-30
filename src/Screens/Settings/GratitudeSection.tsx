@@ -1,8 +1,7 @@
 import React from 'react';
 import {ScrollView, Text, TouchableOpacity, View} from 'react-native';
 import {useTheme} from 'react-native-paper';
-// @ts-expect-error The existing vector-icons package has no local declarations.
-import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import MaterialIcons from "@react-native-vector-icons/material-icons/static";
 import {type CustomTheme, withOpacity} from '../../Themes/Themes';
 import {ListAvatarItem, type ListAvatarItemProps} from './Components';
 import {GratitudeAvatarStrip} from './GratitudeAvatarStrip';

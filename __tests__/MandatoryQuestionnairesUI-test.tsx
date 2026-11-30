@@ -19,7 +19,7 @@ const mockAPI = {
 };
 jest.mock('../src/Common/Globals', () => ({__esModule: true, default: mockAPI}));
 jest.mock('react-native-paper', () => ({useTheme: () => ({colors: {background: '#111111', primary: '#222222', surface: '#333333', text: '#ffffff', textUnderline: '#00ffff', warning: '#ffcc00'}})}));
-jest.mock('react-native-vector-icons/Fontisto', () => ({__esModule: true, default: () => null}));
+jest.mock('@react-native-vector-icons/fontisto/static', () => ({__esModule: true, default: () => null}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: ({children}: {children: React.ReactNode}) => <>{children}</>}));
 const AutomaticQuestionnairesSwitch = require('../src/Questionnaires/AutomaticQuestionnairesSwitch').default;
 const MandatoryQuestionnairesScreen = require('../src/Screens/Login/MandatoryQuestionnairesScreen').default;

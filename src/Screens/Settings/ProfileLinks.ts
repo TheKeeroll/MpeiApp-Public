@@ -1,13 +1,5 @@
 import {URL} from 'react-native-url-polyfill';
 
-export type ProfilePlatform = 'vk' | 'telegram' | 'instagram' | 'youtube' | 'tiktok' | 'link';
-export interface ProfileLink {
-  url: string;
-  platform: ProfilePlatform;
-  icon: string;
-  label: string;
-}
-
 const platforms = [
   {platform: 'vk', icon: 'vk', label: 'VK', domains: ['vk.ru']},
   {platform: 'telegram', icon: 'telegram-plane', label: 'Telegram', domains: ['t.me', 'telegram.me', 'telegram.org']},
@@ -15,6 +7,12 @@ const platforms = [
   {platform: 'youtube', icon: 'youtube', label: 'YouTube', domains: ['youtube.com', 'youtu.be']},
   {platform: 'tiktok', icon: 'tiktok', label: 'TikTok', domains: ['tiktok.com']},
 ] as const;
+
+type SocialProfile = (typeof platforms)[number];
+export type ProfilePlatform = SocialProfile['platform'] | 'link';
+export type ProfileLink = {url: string; label: string} & (
+  Pick<SocialProfile, 'platform' | 'icon'> | {platform: 'link'; icon: 'link'}
+);
 
 export function resolveProfileLink(value: string): ProfileLink {
   let url = value.trim();

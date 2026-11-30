@@ -12,10 +12,8 @@ import {
   ViewStyle,
 } from "react-native";
 import {withOpacity, CustomTheme} from "../../Themes/Themes";
-// @ts-expect-error
-import * as MtIcons from 'react-native-vector-icons/MaterialIcons'
-// @ts-expect-error
-import * as FA5Icons from 'react-native-vector-icons/FontAwesome5'
+import MtIcons from "@react-native-vector-icons/material-icons/static"
+import FA5Icons from "@react-native-vector-icons/fontawesome5/static"
 import {AvatarImageSource} from "react-native-paper/lib/typescript/components/Avatar/AvatarImage";
 import BARSAPI, { openTelegram } from "../../Common/Globals";
 import type {AppIconName, QRFrameName} from "../../API/BARS";
@@ -54,7 +52,7 @@ export const ListSwitch: React.FC<{
                         onValueChange={props.onPress}
                         color={Platform.OS == 'ios' ? colors.marks['5'] : colors.text}
                     />
-                    {props.locked && <MtIcons.default name="lock" size={18} color={colors.warning} style={{position: 'absolute', right: 10}}/>}
+                    {props.locked && <MtIcons name="lock" size={18} color={colors.warning} style={{position: 'absolute', right: 10}}/>}
                 </View>
             </View>
         </TouchableOpacity>
@@ -62,7 +60,7 @@ export const ListSwitch: React.FC<{
 }
 
 
-export const ListButton: React.FC<{title: string, onPress: ()=>void, disabled?: boolean, icon?: JSX.Element, trailingIcon?: string}> = (props) => {
+export const ListButton: React.FC<{title: string, onPress: ()=>void, disabled?: boolean, icon?: JSX.Element, trailingIcon?: React.ComponentProps<typeof MtIcons>['name']}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
     const disabled = typeof props.disabled != 'undefined' && props.disabled
     return (
@@ -74,7 +72,7 @@ export const ListButton: React.FC<{title: string, onPress: ()=>void, disabled?: 
                 <Text style={{marginLeft: 6, marginRight: 6, paddingVertical: 2, color: disabled ? withOpacity(colors.text, 30) : colors.text, fontSize: 16}}>{props.title}</Text>
             </View>
             <View style={{minWidth: 56, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center'}}>
-                <MtIcons.default size={40} color={disabled ? withOpacity(colors.text, 30) : colors.text} name={props.trailingIcon ?? 'navigate-next'}/>
+                <MtIcons size={40} color={disabled ? withOpacity(colors.text, 30) : colors.text} name={props.trailingIcon ?? 'navigate-next'}/>
             </View>
         </TouchableOpacity>
     )
@@ -115,10 +113,12 @@ export const ListAvatarItem: React.FC<ListAvatarItemProps> = (props) => {
         try { await Linking.openURL(link.url); }
         catch { Alert.alert('Не удалось открыть ссылку', 'Попробуйте ещё раз или откройте ссылку в браузере.'); }
     };
-    const icon = (link: ProfileLink, size: number) => (
-        <FA5Icons.default name={link.icon} brand={link.platform !== 'link'} solid={link.platform === 'link'}
-            size={size} color={withOpacity(colors.text, 75)} accessible={false}/>
-    );
+    const icon = (link: ProfileLink, size: number) => {
+        const props = {size, color: withOpacity(colors.text, 75), accessible: false};
+        return link.platform === 'link'
+            ? <FA5Icons name={link.icon} iconStyle="solid" {...props}/>
+            : <FA5Icons name={link.icon} iconStyle="brand" {...props}/>;
+    };
     const content = (
         <>
             <View style={{width: 68, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch'}}>
@@ -227,7 +227,7 @@ export const IconSelector: React.FC<{
                 <Avatar.Image source={source} style={{borderRadius: 50, opacity: isLocked ? 0.45 : 1}} size={80}/>
                 {isLocked && (
                     <View style={{position: 'absolute', right: -3, top: -3, padding: 4, borderRadius: 14, backgroundColor: colors.backdrop}}>
-                        <MtIcons.default name="lock" size={20} color={colors.warning}/>
+                        <MtIcons name="lock" size={20} color={colors.warning}/>
                     </View>
                 )}
             </TouchableOpacity>
@@ -349,7 +349,7 @@ export const QRFrameSelector: React.FC<{
         <Avatar.Image source={getQRFramePreview(frameName)} style={{borderRadius: 50, opacity: isLocked ? .45 : 1}} size={80}/>
         {isLocked && (
           <View style={{position: 'absolute', right: -3, top: -3, padding: 4, borderRadius: 14, backgroundColor: colors.backdrop}}>
-            <MtIcons.default name="lock" size={20} color={colors.warning}/>
+            <MtIcons name="lock" size={20} color={colors.warning}/>
           </View>
         )}
       </TouchableOpacity>

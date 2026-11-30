@@ -13,7 +13,7 @@ jest.mock('react-native-paper', () => ({
 jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}));
 jest.mock('../src/Screens/CommonComponents/DrawerHeader', () => ({NavigationHeader: () => null}));
 jest.mock('../src/Screens/Settings/Components', () => ({ListAvatarItem: function MockPerson() { return null; }}));
-jest.mock('react-native-vector-icons/MaterialIcons', () => ({__esModule: true, default: () => null}));
+jest.mock('@react-native-vector-icons/material-icons/static', () => ({__esModule: true, default: () => null}));
 
 const {GratitudeSection} = require('../src/Screens/Settings/GratitudeSection');
 const {GratitudeAvatarStrip} = require('../src/Screens/Settings/GratitudeAvatarStrip');
