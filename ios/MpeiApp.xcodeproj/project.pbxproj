@@ -41,6 +41,7 @@
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
 		D26010200000000000000011 /* ScheduleWidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26010200000000000000001 /* ScheduleWidgetBridge.swift */; };
 		D26010200000000000000012 /* ScheduleWidgetBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = D26010200000000000000002 /* ScheduleWidgetBridge.m */; };
+		D26113000000000000000002 /* MailTransport.m in Sources */ = {isa = PBXBuildFile; fileRef = D26113000000000000000001 /* MailTransport.m */; };
 		D26010200000000000000013 /* ScheduleWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26010200000000000000003 /* ScheduleWidgetData.swift */; };
 		D26010200000000000000014 /* ScheduleWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26010200000000000000003 /* ScheduleWidgetData.swift */; };
 		D26010200000000000000015 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D26010200000000000000004 /* PrivacyInfo.xcprivacy */; };
@@ -124,6 +125,7 @@
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = MpeiApp/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		D26010200000000000000001 /* ScheduleWidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScheduleWidgetBridge.swift; path = MpeiApp/ScheduleWidgetBridge.swift; sourceTree = "<group>"; };
 		D26010200000000000000002 /* ScheduleWidgetBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = ScheduleWidgetBridge.m; path = MpeiApp/ScheduleWidgetBridge.m; sourceTree = "<group>"; };
+		D26113000000000000000001 /* MailTransport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MailTransport.m; path = MpeiApp/MailTransport.m; sourceTree = "<group>"; };
 		D26010200000000000000003 /* ScheduleWidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScheduleWidgetData.swift; path = ScheduleWidgetCore/Sources/ScheduleWidgetCore/ScheduleWidgetData.swift; sourceTree = "<group>"; };
 		D26010200000000000000004 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D26110100000000000000001 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = MpeiApp/SceneDelegate.swift; sourceTree = "<group>"; };
@@ -193,6 +195,7 @@
 				495282B32E477F8700050EFC /* YandexMapsInitializer.swift */,
 				D26010200000000000000001 /* ScheduleWidgetBridge.swift */,
 				D26010200000000000000002 /* ScheduleWidgetBridge.m */,
+				D26113000000000000000001 /* MailTransport.m */,
 				D26010200000000000000003 /* ScheduleWidgetData.swift */,
 			);
 			name = MpeiApp;
@@ -571,6 +574,7 @@
 				495282B42E477F8700050EFC /* YandexMapsInitializer.swift in Sources */,
 				D26010200000000000000011 /* ScheduleWidgetBridge.swift in Sources */,
 				D26010200000000000000012 /* ScheduleWidgetBridge.m in Sources */,
+				D26113000000000000000002 /* MailTransport.m in Sources */,
 				D26010200000000000000013 /* ScheduleWidgetData.swift in Sources */,
 				495282B12E477D8C00050EFC /* AppDelegate.swift in Sources */,
 				D26110100000000000000011 /* SceneDelegate.swift in Sources */,
