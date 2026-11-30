@@ -3,6 +3,7 @@ import {
     KeyboardAvoidingView, LayoutAnimation, Platform, ScrollView,
     Text,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from "react-native";
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -323,11 +324,16 @@ const LoginScreen: React.FC = () => {
 
 const LoginScreenWrapper : React.FC = () => {
     const {colors} = useTheme<CustomTheme>()
+    const {width} = useWindowDimensions()
     return (
         <Stack.Navigator
             initialRouteName={'loginMain'}
-            screenOptions={{headerShown: false,
-                tabBarStyle:{borderTopWidth: 0, backgroundColor: colors.backdrop}}}
+            screenOptions={{
+                headerShown: false,
+                tabBarHideOnKeyboard: true,
+                tabBarLabelStyle: width < 350 ? {fontSize: 10} : undefined,
+                tabBarStyle: {borderTopWidth: 0, backgroundColor: colors.backdrop},
+            }}
         >
             <Stack.Screen
                 name={'loginMain'}

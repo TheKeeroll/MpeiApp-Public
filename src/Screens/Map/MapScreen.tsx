@@ -8,11 +8,10 @@ import {
     Text,
     TouchableOpacity,
     View,
-    PermissionsAndroid, Alert, LayoutChangeEvent, Dimensions, HostInstance, type ImageSourcePropType,
+    PermissionsAndroid, Alert, LayoutChangeEvent, type ImageSourcePropType,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Switch, useTheme } from "react-native-paper";
-import {SCREEN_SIZE} from "../../Common/Constants";
 import FIcon from "@react-native-vector-icons/feather/static";
 import FA5Icon from "@react-native-vector-icons/fontawesome5/static"
 import MtIcons from "@react-native-vector-icons/material-icons/static";
@@ -193,6 +192,8 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
     })
     const [mapReady, setMapReady] = useState(false);
     const [loading, setLoading] = useState(true);
+    const [searchExpanded, setSearchExpanded] = useState(false)
+    const [selectedCategory, setSelectedCategory] = useState<PlaceCategory | 'main'>('main')
 
     if(Platform.OS == 'android' && Platform.Version < 26) {
         return (<SafeAreaView style={{
@@ -310,30 +311,24 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
         )
     }
 
-    const Search: React.FC<{onNavigate:(place: Place, special: boolean)=>void}> = (props)=>{
-        const {colors} = useTheme<CustomTheme>()
-        const [expanded, setExpanded] = useState(false)
-        const [selectedCategory, setSelectedCategory] = useState<PlaceCategory | 'main'>('main')
-
+    const renderSearch = () => {
         const OnNavigateWrap = (place: Place)=>{
             setSelectedCategory('main')
-            setExpanded(false)
-            props.onNavigate(place, SPECIAL_CATEGORIES.includes(place.category as PlaceCategory))
+            setSearchExpanded(false)
+            NavigateToPoint(place, SPECIAL_CATEGORIES.includes(place.category as PlaceCategory))
         }
-        const Collapsed = () => (
+        if (!searchExpanded) return (
           <TouchableOpacity
-            onPress={()=>{
-                setExpanded(true)
-            }}
+            onPress={() => setSearchExpanded(true)}
             style={[Styles.searchCollapsed, { backgroundColor: colors.primary}]}>
               <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{alignSelf: 'stretch', paddingHorizontal: 6, textAlign: 'center', fontSize: 18, color: colors.text}}>Что ищем?</Text>
           </TouchableOpacity>
         )
-        const Expanded = () => (
+        return (
           <FadeInView
             style={[Styles.searchExpanded, {height: selectedCategory == 'main' ? '55%' : '75%', backgroundColor: colors.surface}]}>
               {
-                  <ScrollView style={{marginTop: 5, maxWidth: SCREEN_SIZE.width * 0.75}} contentContainerStyle={{alignItems: 'center'}}>
+                  <ScrollView style={{marginTop: 5, width: '100%'}} contentContainerStyle={{paddingHorizontal: 10}}>
                       {
                           selectedCategory == 'main' ?
                             CATEGORIES.map((val, key)=><Category key={key} category={val} onPress={setSelectedCategory}/>)
@@ -343,7 +338,7 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
               }
               <TouchableOpacity onPress={()=> {
                   if(selectedCategory == 'main'){
-                      setExpanded(false)
+                      setSearchExpanded(false)
                   } else {
                       setSelectedCategory('main')
                   }
@@ -355,18 +350,13 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
           </FadeInView>
         )
 
-        return (
-          <Fragment>
-              {expanded ? <Expanded/> : <Collapsed/>}
-          </Fragment>
-        )
     }
 
     const Category: React.FC<{category: PlaceCategory, onPress:(category: PlaceCategory)=>void}> = (props) => {
         const {colors} = useTheme<CustomTheme>()
         const isCategoryVisible = isShowCategory[props.category];
         return (
-          <View style={{flexDirection: 'row', maxWidth:SCREEN_SIZE.width * 0.7}}>
+          <View style={{width: '100%', flexDirection: 'row', alignItems: 'center'}}>
               <TouchableOpacity onPress={()=>{
                   props.onPress(props.category)
                   if(!isCategoryVisible){
@@ -537,45 +527,22 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
         }
     };
 
-    const [rootViewLayout, setRootViewLayout] = useState({x: 0, y: 0, width: 0, height: 0});
-    const rootView = useRef<HostInstance | null>(null);
+    const [hasLayout, setHasLayout] = useState(false);
     return (
+      <SafeAreaView edges={['left', 'right']} style={{flex: 1}}>
         <View
-            style={{flex: 1, width: '100%', minWidth: 290, height: Dimensions.get('window').height, minHeight: 200 }}
-            ref={rootView}
-            onLayout={e => {
-                const layout = e?.nativeEvent?.layout;
-                if (!layout || layout.width <= 0 || layout.height <= 0) {
-                    console.warn("Layout invalid, retrying...");
-                    let currentWidth = 0
-                    let counter = 0
-                    while (currentWidth <= 0 && counter < 5) {
-                        setTimeout(() => {
-                            if (rootView.current) {
-                                rootView.current.measure((x: number, y: number, width: number, height: number) => {
-                                    if (width > 0 && height > 0) {
-                                        setRootViewLayout({x, y, width, height});
-                                        currentWidth = width
-                                        console.log(`Measured layout: ${width}x${height}`);
-                                    }
-                                });
-                            }
-                        }, 300);
-                        counter += 1;
-                    }
-                    return;
-                }
-                setRootViewLayout(layout);
-                console.log(`rootViewLayout OK: ${layout.width}x${layout.height}`);
-                }
-            }
+            style={{flex: 1}}
+            onLayout={event => {
+                const {width, height} = event.nativeEvent.layout;
+                if (width > 0 && height > 0) setHasLayout(true);
+            }}
         >
             {loading && (
                 <View style={Styles.overlay}>
                     <LoadingScreen style={{ flex: 1 }} fallbackLabel={'Загрузка карты...'} />
                 </View>
             )}
-            {isPermissionRequested && renderMap && rootViewLayout.width > 0 && rootViewLayout.height > 0 && (<YaMap
+            {isPermissionRequested && renderMap && hasLayout && (<YaMap
                 ref={map}
                 nightMode={dark}
                 initialRegion={INITIAL_MAP_REGION}
@@ -592,7 +559,7 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     setModalShown(targetPlace)
                     }
                 }
-                style={{ flex: 1, width: '100%', minWidth: 290, height: Dimensions.get('window').height, minHeight: 200 }}
+                style={StyleSheet.absoluteFill}
             >
                 {mapReady && mapPoints.map((val) => (
                     <GetPlaceMarker
@@ -631,7 +598,7 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     }
                 </Fragment>
             }
-            <Search onNavigate={NavigateToPoint.bind(this)}/>
+            {renderSearch()}
             <TouchableOpacity disabled={!locationAccess} onPress={FocusOnUser} style={[Styles.focusOnUserBtn, {backgroundColor: colors.primary, opacity: !locationAccess ? .3 : 1}]}>
                 <FIcon name={'navigation'} size={30} adjustsFontSizeToFit color={colors.text}/>
             </TouchableOpacity>
@@ -639,14 +606,14 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
                 map.current!.getCameraPosition((camPos:any)=>{
                     map.current!.setZoom(++camPos.zoom, .3)
                 })
-            }} style={[Styles.focusOnUserBtn, {bottom: 170, backgroundColor: colors.primary}]}>
+            }} style={[Styles.focusOnUserBtn, {bottom: 142, backgroundColor: colors.primary}]}>
                 <Text adjustsFontSizeToFit numberOfLines={1} style={{fontWeight: 'bold', fontSize: 30, color: colors.text}}>+</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={()=>{
                 map.current!.getCameraPosition((camPos:any)=>{
                     map.current!.setZoom(--camPos.zoom, .3)
                 })
-            }} style={[Styles.focusOnUserBtn, {bottom: 105, backgroundColor: colors.primary}]}>
+            }} style={[Styles.focusOnUserBtn, {bottom: 91, backgroundColor: colors.primary}]}>
                 <Text adjustsFontSizeToFit numberOfLines={1} style={{fontWeight: 'bold', fontSize: 30, color: colors.text}}>-</Text>
             </TouchableOpacity>
             {modalShown &&
@@ -674,12 +641,13 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
             }
             {(locationAccess && targetPlace && showPrintRouteBtn && !modalShown) &&
                 <TouchableOpacity disabled={isBuildingRoute} onPress={()=>GetRoutes(targetPlace!)}
-                                  style={{minHeight: 88, borderRadius: 10, justifyContent: 'center', alignItems: 'center', flexDirection: 'column', paddingVertical: 6, backgroundColor: colors.primary, opacity: isBuildingRoute ? .55 : 1, position: 'absolute', bottom: 5, left: SCREEN_SIZE.width * .325, right: 16}}>
+                                  style={{minHeight: 76, maxWidth: 400, borderRadius: 10, justifyContent: 'center', alignItems: 'center', flexDirection: 'column', paddingVertical: 6, backgroundColor: colors.primary, opacity: isBuildingRoute ? .55 : 1, position: 'absolute', bottom: 5, left: '40%', right: 56}}>
                     <Text adjustsFontSizeToFit={true} style={{paddingHorizontal: 8, color: colors.text, fontSize: 18}}>{isBuildingRoute ? 'Строим…' : 'Проложить маршрут'}</Text>
                     <DailyUsageBadge feature="route" style={{marginTop: 4}}/>
                 </TouchableOpacity>
             }
         </View>
+      </SafeAreaView>
     )
 }
 
@@ -693,7 +661,7 @@ const Styles = StyleSheet.create({
     },
     focusOnUserBtn:{
         aspectRatio:1,
-        height: 60,
+        height: 46,
         borderRadius: 10,
         alignItems:'center',
         justifyContent: 'center',
@@ -703,8 +671,8 @@ const Styles = StyleSheet.create({
         position: 'absolute',
     },
     searchCollapsed:{
-        width: '30%',
-        minWidth: 140,
+        width: '36%',
+        maxWidth: 250,
         minHeight: 50,
         paddingHorizontal: 4,
         paddingVertical: 6,
@@ -718,7 +686,7 @@ const Styles = StyleSheet.create({
     },
     searchExpanded:{
         width: '75%',
-        // height: '50%',
+        maxWidth: 480,
         borderRadius: 10,
         alignItems:'center',
         justifyContent: 'center',
@@ -728,8 +696,8 @@ const Styles = StyleSheet.create({
         position: 'absolute'
     },
     category:{
-        width: SCREEN_SIZE.width * .55,
-        height: 50,
+        flex: 1,
+        minHeight: 50,
         marginVertical: 5,
         borderRadius: 5,
         alignItems: 'center',
@@ -737,8 +705,8 @@ const Styles = StyleSheet.create({
         flexDirection: 'row'
     },
     detailedCategory:{
-        width: SCREEN_SIZE.width * .66,
-        height: 50,
+        width: '100%',
+        minHeight: 50,
         marginVertical: 5,
         borderRadius: 5,
         alignItems: 'center',

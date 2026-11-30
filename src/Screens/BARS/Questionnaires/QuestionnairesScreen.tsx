@@ -4,7 +4,7 @@ import { FlatList, Linking, StyleSheet, Text, TouchableOpacity, View, ListRender
 import LoadingScreen from "../../LoadingScreen/LoadingScreen";
 import {useTheme} from "react-native-paper";
 import { BARSQuestionnaire } from "../../../API/DataTypes";
-import { SCREEN_SIZE, URLS } from "../../../Common/Constants";
+import { URLS } from "../../../Common/Constants";
 import {useSelector} from "react-redux";
 import {RootState} from "../../../API/Redux/Store";
 import DrawerHeader from "../../CommonComponents/DrawerHeader";
@@ -119,7 +119,6 @@ const QuestionnairesScreen: React.FC = () => {
       case "LOADED": return (
         <FlatList
           style={Styles.list}
-          contentContainerStyle={Styles.listContent}
           data={questionnaires.data!}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
@@ -146,7 +145,9 @@ const Styles = StyleSheet.create({
     justifyContent: 'flex-start'
   },
   wrapper:{
-    width: SCREEN_SIZE.width * .95,
+    width: '95%',
+    maxWidth: 780,
+    alignSelf: 'center',
     minHeight: 40,
     borderRadius: 5
   },
@@ -190,9 +191,6 @@ const Styles = StyleSheet.create({
   },
   list: {
     width: '100%'
-  },
-  listContent: {
-    alignItems: 'center'
   }
 })
 

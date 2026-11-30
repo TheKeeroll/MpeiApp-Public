@@ -1,6 +1,6 @@
 import React from "react";
 import {createBottomTabNavigator} from "@react-navigation/bottom-tabs";
-import {View, Text, Platform} from "react-native";
+import {View, Text, Platform, useWindowDimensions} from "react-native";
 import FIcon from "@react-native-vector-icons/feather/static"
 import MCIcon from "@react-native-vector-icons/material-design-icons/static"
 import MtIcon from "@react-native-vector-icons/material-icons/static"
@@ -18,10 +18,15 @@ const Stack = createBottomTabNavigator()
 
 const Navigator:React.FC = () => {
     const {colors} = useTheme<CustomTheme>()
+    const {width} = useWindowDimensions()
 
     return (
-        <Stack.Navigator initialRouteName={'main'} screenOptions={{headerShown: false,
-          tabBarStyle:{borderTopWidth: 0, backgroundColor: colors.backdrop}}}
+        <Stack.Navigator initialRouteName={'main'} screenOptions={{
+          headerShown: false,
+          tabBarHideOnKeyboard: true,
+          tabBarLabelStyle: width < 380 ? {fontSize: 10} : undefined,
+          tabBarStyle: {borderTopWidth: 0, backgroundColor: colors.backdrop},
+        }}
         >
             <Stack.Screen
                 name={'main'}

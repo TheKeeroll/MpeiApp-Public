@@ -223,8 +223,8 @@ const QRCodeScanner: React.FC = () => {
         {isLoading ? (
             <LoadingScreen fallbackLabel={'Подготовка камеры...'} />
         ) : (
-            <View style={styles.overlayContainer}>
-              <DailyUsageBadge feature="qrRegistration" style={{position: 'absolute', top: insets.top + 8, left: 16}}/>
+            <View style={styles.overlayContainer} pointerEvents="none">
+              <DailyUsageBadge feature="qrRegistration" style={{position: 'absolute', top: insets.top + 8, left: insets.left + 16}}/>
               <Image source={GetSelectedQRFrame()} style={styles.scanOverlay} />
             </View>
         )}
@@ -249,8 +249,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   scanOverlay: {
-    width: 300,
-    height: 300,
+    width: '76%',
+    height: '76%',
+    maxWidth: 300,
+    maxHeight: 300,
     resizeMode: "contain",
   },
 });

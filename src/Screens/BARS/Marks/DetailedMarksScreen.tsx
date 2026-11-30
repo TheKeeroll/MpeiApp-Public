@@ -8,7 +8,6 @@ import {
     TouchableOpacity,
     View,
 } from "react-native";
-import {SCREEN_SIZE} from "../../../Common/Constants";
 import {BARSDiscipline, KM, Mark} from "../../../API/DataTypes";
 import {CustomTheme, MarkToColor, withOpacity} from "../../../Themes/Themes";
 import {useTheme} from "react-native-paper";
@@ -52,7 +51,8 @@ const Cell: React.FC<{item: KM, index: number}> = (props) =>{
     const {dark} = useTheme()
     const [prev, setPrev] = useState(false)
     const prevMark = props.item.marks.length > 1 ? props.item.marks[1] : null
-    const mark = SortMarksByDate(props.item.marks)[props.item.marks.length - 1];
+    const mark = SortMarksByDate(props.item.marks)[props.item.marks.length - 1]
+        ?? {type: 'CURRENT' as const, mark: '-', date: ''};
 
     const weightColor = WeightToColor(parseInt(props.item?.weight?.trim() || '0'))
 
@@ -196,13 +196,10 @@ const DetailedMarksScreen: React.FC<{navigation: any, route: any}> = (props) => 
                 contentContainerStyle={{paddingBottom: 20 + stickyReservedHeight}}
                 data={discipline.kms}
                 renderItem={({item, index}: {item: KM, index: number})=><Cell item={item} index={index}/>}
-                ListHeaderComponent={()=>{
-                    return (
-                      (discipline.examMarks[0].mark != '-' && !(discipline.examMarks[0].mark.includes('П'))) ?
-                            <ResultMarks marks={discipline.examMarks}/>
-                            : <View style={{height: 20}}/>
-                    )
-                }}
+                ListHeaderComponent={discipline.examMarks[0] && discipline.examMarks[0].mark !== '-'
+                    && !discipline.examMarks[0].mark.includes('П')
+                    ? <ResultMarks marks={discipline.examMarks}/>
+                    : <View style={{height: 20}}/>}
                 ItemSeparatorComponent={()=><View style={{height: 20}}/>}
             />
             <StickyBannerSlot placement={AD_PLACEMENTS.detailedMarks}/>
@@ -213,7 +210,7 @@ const DetailedMarksScreen: React.FC<{navigation: any, route: any}> = (props) => 
 const Styles = StyleSheet.create({
     header:{
         width: '100%',
-        minHeight: SCREEN_SIZE.height * .05,
+        minHeight: 44,
         justifyContent: 'center'
     },
     listResultMarks:{
@@ -222,7 +219,7 @@ const Styles = StyleSheet.create({
     },
     resultMarksView:{
         width: '100%',
-        height: SCREEN_SIZE.height * .12,
+        height: 96,
         marginVertical: 20
     },
     markCellView:{
@@ -242,8 +239,8 @@ const Styles = StyleSheet.create({
     },
     cellView:{
         width: '90%',
-        minHeight: SCREEN_SIZE.height * .1,
-        maxHeight: SCREEN_SIZE.height * 0.33,
+        minHeight: 80,
+        maxWidth: 780,
         borderRadius: 5,
         flexDirection: 'row',
         alignItems: 'center',
@@ -257,7 +254,6 @@ const Styles = StyleSheet.create({
     kmMarkTouchable:{
         flex: .2,
         minHeight: 80,
-        maxHeight: SCREEN_SIZE.height * 0.33,
         marginVertical: 5,
         borderRadius: 5,
         justifyContent: 'center',
