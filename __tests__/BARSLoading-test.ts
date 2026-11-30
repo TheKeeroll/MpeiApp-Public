@@ -155,6 +155,46 @@ describe('BARS core and background loading', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('leaves modern mailbox authentication to the independent mail session', async () => {
+    const bars = new BARS() as any;
+    bars.mCredentials = {login: 'student', password: 'password'};
+    bars.BeginSessionGeneration();
+    const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+      status: 302,
+      headers: {get: () => 'https://mail.mpei.ru/owa/'},
+    } as unknown as Response);
+    try {
+      await bars.FetchMail();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(mockDispatch).toHaveBeenCalledWith({
+        type: 'mail',
+        payload: {status: 'LOADED', data: {mode: 'modern', unreadCount: '0'}},
+      });
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it('keeps the legacy unread counter after a native fetch redirect', async () => {
+    const bars = new BARS() as any;
+    bars.mCredentials = {login: 'student', password: 'password'};
+    bars.BeginSessionGeneration();
+    const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+      status: 200,
+      url: 'https://legacy.mpei.ru/owa/?ae=Folder',
+      text: async () => '<span class="unrd">(2)</span>',
+    } as Response);
+    try {
+      await bars.FetchMail();
+      expect(mockDispatch).toHaveBeenCalledWith({
+        type: 'mail',
+        payload: {status: 'LOADED', data: {mode: 'legacy', unreadCount: '2'}},
+      });
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it('keeps logout credentials cleared and confirms a native icon change once', async () => {
     const bars = new BARS() as any;
     bars.mCredentials = {login: 'student', password: 'password'};
