@@ -1,7 +1,7 @@
 import React from 'react';
 import {NativeModules} from 'react-native';
 import BARSAPI from '../Common/Globals';
-import {parseInbox, parseMessage, type MailMessage, type MailSummary} from './OwaReader';
+import {parseInbox, parseMessage, type MailListing, type MailMessage} from './OwaReader';
 
 type Credentials = {login: string; password: string};
 type Transport = {
@@ -9,9 +9,9 @@ type Transport = {
   get: (path: string) => Promise<string>;
   close: () => Promise<void>;
 };
-type State = {
+type State = MailListing & {
   login?: string;
-  messages: MailSummary[];
+  folderId?: string;
   busy: boolean;
   error?: string;
 };
@@ -21,9 +21,10 @@ type Session = State & {
   signOut: () => Promise<void>;
   read: (id: string) => Promise<MailMessage>;
   refresh: () => Promise<void>;
+  selectFolder: (id?: string) => Promise<void>;
 };
 
-const empty: State = {messages: [], busy: false};
+const empty: State = {messages: [], folders: [], busy: false};
 const context = React.createContext<Session | null>(null);
 const transport: Transport | undefined = NativeModules.MpeiMailTransport;
 const inboxPath = '/owa/?modurl=0';
@@ -67,14 +68,18 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     setState({...empty, busy: true});
     try {
       if (!transport) throw new Error('Mail transport unavailable');
-      const messages = parseInbox(await transport.open(login, password));
-      if (request === generation.current) setState({login, messages, busy: false});
-    } catch {
+      const listing = parseInbox(await transport.open(login, password));
+      if (request === generation.current) setState({login, ...listing, busy: false});
+    } catch (error) {
       if (request === generation.current) {
         await transport?.close().catch(() => {});
         if (request === generation.current) {
           active.current = undefined;
-          setState({...empty, error: 'Не удалось войти в почту. Проверьте данные или откройте веб-почту.'});
+          const code = (error as {code?: string} | null)?.code;
+          const denied = code === 'MAIL_HTTP_401' || code === 'MAIL_HTTP_403';
+          setState({...empty, error: denied
+            ? 'Почта отклонила вход. Проверьте логин и пароль.'
+            : 'Не удалось загрузить почту. Попробуйте позже или откройте веб-почту.'});
         }
       }
     } finally {
@@ -95,14 +100,15 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     void signIn(credentials, true);
   }, [barsLoggedIn, closeSession, legacy, signIn, state.busy]);
 
-  const refresh = async () => {
+  const selectFolder = async (id?: string) => {
     if (!transport || !active.current || busy.current) return;
     const request = generation.current;
     busy.current = true;
     setState(current => ({...current, busy: true, error: undefined}));
     try {
-      const messages = parseInbox(await transport.get(inboxPath));
-      if (request === generation.current) setState(current => ({...current, messages, busy: false}));
+      const path = id ? '/owa/?ae=Folder&t=IPF.Note&id=' + encodeURIComponent(id) : inboxPath;
+      const {messages} = parseInbox(await transport.get(path));
+      if (request === generation.current) setState(current => ({...current, folderId: id, messages, busy: false}));
     } catch {
       if (request === generation.current) {
         setState(current => ({...current, busy: false, error: 'Не удалось обновить письма.'}));
@@ -127,7 +133,8 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     }
   };
 
-  return <context.Provider value={{...state, barsLoggedIn, signIn, signOut, refresh, read}}>{children}</context.Provider>;
+  return <context.Provider value={{...state, barsLoggedIn, signIn, signOut, read, selectFolder,
+    refresh: () => selectFolder(state.folderId)}}>{children}</context.Provider>;
 };
 
 export const useMailSession = () => {

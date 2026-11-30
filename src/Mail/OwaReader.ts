@@ -12,11 +12,22 @@ export type MailMessage = Pick<MailSummary, 'subject' | 'sender'> & {
   attachments: string[];
 };
 
-export const parseInbox = (html: string): MailSummary[] => {
+export type MailFolder = {id: string; name: string};
+export type MailListing = {messages: MailSummary[]; folders: MailFolder[]};
+
+export const parseInbox = (html: string): MailListing => {
   const page = parse(html);
+  const links = page.querySelectorAll('a[name="lnkFldr"]');
   if (!page.querySelector('input[name="X-OWA-CANARY"]') ||
-      (!page.querySelector('a.lnkFldr') && !page.querySelector('input[name="chkmsg"]'))) {
+      (!links.length && !page.querySelector('input[name="chkmsg"]'))) {
     throw new Error('Unrecognized inbox');
+  }
+  const folders = new Map<string, MailFolder>();
+  for (const link of links) {
+    const query = link.getAttribute('href')?.split('?')[1];
+    const id = query ? new URLSearchParams(query).get('id') : null;
+    const name = (link.getAttribute('title') || link.text).trim();
+    if (id && name) folders.set(id, {id, name});
   }
   const messages = new Map<string, MailSummary>();
   for (const input of page.querySelectorAll('input[name="chkmsg"]')) {
@@ -27,7 +38,7 @@ export const parseInbox = (html: string): MailSummary[] => {
     if (!subject) continue;
     const sender = row.querySelectorAll('td').find(cell =>
       !cell.querySelector('a, input, img') && cell.text.trim() &&
-      !/^\d|^\d+[.,]\d+/.test(cell.text.trim()),
+      !/^\d/.test(cell.text.trim()),
     );
     messages.set(id, {
       id,
@@ -36,7 +47,7 @@ export const parseInbox = (html: string): MailSummary[] => {
       unread: /\bbold\b/i.test(row.getAttribute('style') ?? ''),
     });
   }
-  return [...messages.values()];
+  return {messages: [...messages.values()], folders: [...folders.values()]};
 };
 
 export const parseMessage = (html: string): MailMessage => {
