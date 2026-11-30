@@ -2286,20 +2286,13 @@ export default class BARS{
   }
 
   public async FetchMail(): Promise<void> {
-    console.log('Fetching legacy mail');
     const generation = this.mSessionGeneration
     try {
-    const { login, password } = this.GetCreds();
-    let redirectUrl: string | null
-    let mode: 'legacy' | 'modern' = 'legacy'
-
-    const loginUrl = `${URLS.MAIL_LEGACY}/CookieAuth.dll?Logon`;
-    const refererCurl = 'Z2FowaZ2FZ3FaeZ3DFolderZ26tZ3DIPF.Note&reason=0&formdir=2';
-
-    // Формируем тело как application/x-www-form-urlencoded
-    const GetForm = (curl: string)  => {
-      return new URLSearchParams({
-        curl: curl,
+      const {login, password} = this.GetCreds()
+      const loginUrl = URLS.MAIL_LEGACY + '/CookieAuth.dll?Logon'
+      const refererCurl = 'Z2FowaZ2FZ3FaeZ3DFolderZ26tZ3DIPF.Note&reason=0&formdir=2'
+      const form = new URLSearchParams({
+        curl: 'Z2FowaZ2FZ3FaeZ3DFolderZ26tZ3DIPF.NoteZ26idZ3DLgAAAAAZ252faJ6Rlp8wQ4mSsQM3EPEvAQA3zcW5sZ252fzhSry5ktzNFKjqAHEtjletAAABZ26slUsngZ3D0',
         flags: '0',
         forcedownlevel: '0',
         formdir: '2',
@@ -2308,121 +2301,62 @@ export default class BARS{
         isUtf8: '1',
         trusted: '4'
       })
-    }
-
-    // Первый fetch с redirect: 'manual', credentials: 'include'
-    const resp1 = await fetch(loginUrl, {
-      method:   'POST',
-      mode:     'same-origin',
-      credentials: 'include',
-      redirect: 'manual',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'Accept':       'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Origin':       URLS.MAIL_LEGACY,
-        'Referer':      `${URLS.MAIL_LEGACY}/CookieAuth.dll?GetLogon?curl=${refererCurl}`
-      },
-      body: GetForm('Z2FowaZ2FZ3FaeZ3DFolderZ26tZ3DIPF.NoteZ26idZ3DLgAAAAAZ252faJ6Rlp8wQ4mSsQM3EPEvAQA3zcW5sZ252fzhSry5ktzNFKjqAHEtjletAAABZ26slUsngZ3D0').toString()
-    } as RequestInitWithManualRedirect);
-
-    let html = ''
-    if (resp1.status == 200) {
-      html = await resp1.text()
-      if (html.includes('mail.mpei.ru')){
-        mode = 'modern'
-      }
-    }
-    if ((resp1.status !== 200) && (resp1.status !== 302)) {
-        const text = await resp1.text()
-        console.error('Legacy mail login failed, server returned:', resp1.status, text)
-        throw new Error('Legacy mail login failed')
-    }
-    if ((mode == 'legacy' && (resp1.status === 302))) {
-      redirectUrl = resp1.headers.get('Location')
-      if (!redirectUrl) {
-        throw new Error('No redirect URL after legacy mail login')
-      }
-      console.log('Redirecting to ', redirectUrl)
-      // Второй fetch по полученному URL: браузер автоматически приклеит HTTP-Only cookie
-      const resp2 = await this.FetchUniversity(redirectUrl, {
-        method: 'GET',
+      const response = await fetch(loginUrl, {
+        method: 'POST',
         mode: 'same-origin',
-        credentials: 'include'
-      });
+        credentials: 'include',
+        redirect: 'manual',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Origin': URLS.MAIL_LEGACY,
+          'Referer': URLS.MAIL_LEGACY + '/CookieAuth.dll?GetLogon?curl=' + refererCurl,
+        },
+        body: form.toString()
+      } as RequestInitWithManualRedirect)
+      if (!this.IsCurrentDataGeneration(generation)) return
 
-      if (!resp2.ok) {
-        console.error('Failed to load mailbox page:', resp2.status)
-        throw new Error('Mailbox fetch failed')
-      }
-      html = await resp2.text()
-      console.log('resp2 html received')
-    } else if (mode == 'modern') {
-      const url_3 = URLS.MAIL_MODERN + '/CookieAuth.dll?Logon'
-      const resp3 = await fetch(url_3, {
-            method:   'POST',
-            mode:     'same-origin',
-            credentials: 'include',
-            redirect: 'manual',
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-              'Accept':       'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-              'Origin':       URLS.MAIL_MODERN,
-              'Referer':      `${URLS.MAIL_MODERN}/CookieAuth.dll?GetLogon?curl=Z2Fowa&reason=0&formdir=2`
-            },
-            body: GetForm('Z2Fowa').toString()
-          } as RequestInitWithManualRedirect);
-      html = await resp3.text()
-      // console.log('resp3 html received')
-      if ((html.includes('ASP.auth_error')) || (resp3.status === 302)) {
-        try {
-          redirectUrl = resp3.headers.get('Location') + ''
-          console.log('Redirecting to ' + redirectUrl)
-          const resp4 = await this.FetchUniversity(redirectUrl, {
-            method:      'GET',
-            mode:        'same-origin',
-            credentials: 'include'
-          });
-          if (resp4.status == 200) {
-            html = await resp4.text()
-            // console.log('resp4 html received')
-          } else {
-            if (resp4.status !== 301) {
-              const text = await resp4.text()
-              console.error('Modern mail login failed, server returned:', resp4.status, text)
-            }
-            const final_url = URLS.MAIL_MODERN + '/owa/'
-            console.log('Fetching '+ final_url)
-            const resp5 = await this.FetchUniversity(final_url, {
-              method:      'GET',
-              mode:        'same-origin',
-              credentials: 'include'
-            });
-            if (resp5.status == 200) {
-              html = await resp5.text()
-              // console.log('resp5 html received')
-            } else {
-              const text = await resp5.text()
-              console.error('Modern mail login failed on final url, server returned:', resp5.status, text)
-            }
+      // The mail tab owns authentication on mail.mpei.ru. Only legacy
+      // mailboxes still need a separate unread counter from this task.
+      let legacyHtml: string | undefined
+      if (response.status === 302) {
+        const location = response.headers.get('Location')
+        if (!location) throw new Error('No redirect after legacy mail login')
+        const target = new URL(location, URLS.MAIL_LEGACY)
+        if (target.origin !== URLS.MAIL_MODERN) {
+          if (target.origin !== URLS.MAIL_LEGACY || !/^\/owa(?:\/|$)/i.test(target.pathname)) {
+            throw new Error('Unexpected legacy mail redirect')
           }
-        } catch (e: any) {
-          console.error('Modern mail redirects failed: ' + e.toString())
+          const mailbox = await this.FetchUniversity(target.href, {
+            method: 'GET',
+            mode: 'same-origin',
+            credentials: 'include',
+          })
+          if (!mailbox.ok) throw new Error('Legacy mailbox returned HTTP ' + mailbox.status)
+          legacyHtml = await mailbox.text()
         }
+      } else if (response.status === 200) {
+        const target = new URL(response.url || loginUrl)
+        const html = await response.text()
+        if (target.origin !== URLS.MAIL_MODERN && !html.includes('mail.mpei.ru')) {
+          // Native fetch can follow the form redirect before returning the response.
+          if (target.origin !== URLS.MAIL_LEGACY || !/^\/owa(?:\/|$)/i.test(target.pathname)) {
+            throw new Error('Legacy mailbox could not be identified')
+          }
+          legacyHtml = html
+        }
+      } else {
+        throw new Error('Legacy mailbox could not be identified (HTTP ' + response.status + ')')
       }
-    }
-    // парсим почту
-    const mail = MailParser(html, mode)
-    if (isBARSError(mail)) {
-      console.warn('Failed to parse mail!', mail);
-      throw mail
-    }
-    if (!this.IsCurrentDataGeneration(generation)) {
-      return
-    }
-    Store.dispatch(updateMail({ status: 'LOADED', data: mail }));
-    this.mStorage.set(STORAGE_KEYS.MAIL, JSON.stringify(mail));
-    this.mCurrentData.mail = mail
-    console.log('Unread e-mails: ' + mail.unreadCount);
+
+      if (!this.IsCurrentDataGeneration(generation)) return
+      const mail = legacyHtml === undefined
+        ? {mode: 'modern' as const, unreadCount: '0'}
+        : MailParser(legacyHtml, 'legacy')
+      if (isBARSError(mail)) throw mail
+      Store.dispatch(updateMail({status: 'LOADED', data: mail}))
+      this.mStorage.set(STORAGE_KEYS.MAIL, JSON.stringify(mail))
+      this.mCurrentData.mail = mail
     } catch (error) {
       if (!this.IsCurrentDataGeneration(generation)) {
         return
