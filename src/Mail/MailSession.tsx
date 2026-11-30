@@ -1,5 +1,6 @@
 import React from 'react';
 import {NativeModules} from 'react-native';
+import {URLSearchParams} from 'react-native-url-polyfill';
 import BARSAPI from '../Common/Globals';
 import {parseInbox, parseMessage, type MailAttachment, type MailAttachmentKind, type MailListing, type MailMessage} from './OwaReader';
 
@@ -11,9 +12,9 @@ export type MailPreview =
   | {kind: 'text'; text: string};
 
 type Transport = {
-  open: (login: string, password: string) => Promise<string>;
+  open: (form: string) => Promise<string>;
   get: (path: string) => Promise<string>;
-  close: () => Promise<void>;
+  close: () => Promise<boolean>;
   previewAttachment: (path: string, kind: MailAttachmentKind) => Promise<MailPreview>;
   previewPdfPage: (index: number) => Promise<MailPreview>;
   releaseAttachment: () => Promise<void>;
@@ -38,7 +39,7 @@ type Session = State & {
 const empty: State = {messages: [], folders: [], busy: false};
 const context = React.createContext<Session | null>(null);
 const transport: Transport | undefined = NativeModules.MpeiMailTransport;
-const inboxPath = '/owa/?modurl=0';
+const inboxPath = '/owa/';
 
 export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   barsLoggedIn: boolean;
@@ -55,12 +56,15 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     active.current = undefined;
     busy.current = true;
     setState({...empty, busy: true});
+    let confirmed = true;
     try {
-      await transport?.close().catch(() => {});
+      if (transport) confirmed = await transport.close();
+    } catch {
+      confirmed = false;
     } finally {
       if (request === generation.current) {
         busy.current = false;
-        setState(empty);
+        setState(confirmed ? empty : {...empty, error: 'Сеанс закрыт в приложении. Сервер не подтвердил выход.'});
       }
     }
   }, []);
@@ -79,7 +83,18 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     setState({...empty, busy: true});
     try {
       if (!transport) throw new Error('Mail transport unavailable');
-      const listing = parseInbox(await transport.open(login, password));
+      const form = new URLSearchParams({
+        curl: 'Z2FowaZ2F',
+        flags: '0',
+        forcedownlevel: '0',
+        formdir: '2',
+        username: login,
+        password,
+        isUtf8: '1',
+        trusted: '0',
+        chkBsc: '1',
+      });
+      const listing = parseInbox(await transport.open(form.toString()));
       if (request === generation.current) setState({login, ...listing, busy: false});
     } catch (error) {
       if (request === generation.current) {

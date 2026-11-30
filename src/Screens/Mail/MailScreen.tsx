@@ -37,7 +37,7 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   const [error, setError] = React.useState('');
 
   const openWebMail = (legacyMailbox = false) => {
-    const url = legacyMailbox ? URLS.MAIL_LEGACY + '/owa/?ae=Folder&t=IPF.Note' : URLS.MAIL_MODERN + '/owa/';
+    const url = legacyMailbox ? URLS.MAIL_LEGACY + '/owa/?ae=Folder&t=IPF.Note' : URLS.MAIL_MODERN + '/owa/#path=/mail';
     setError('');
     void Linking.openURL(url).catch(() => setError('Не удалось открыть веб-почту.'));
   };

@@ -8,7 +8,7 @@ jest.mock('../src/Common/Globals', () => ({
 }));
 
 const opened = '<input name="X-OWA-CANARY"><a name="lnkFldr" href="?id=test-folder">Входящие</a>';
-const transport = {open: jest.fn(async () => opened), close: jest.fn(async () => {})};
+const transport = {open: jest.fn(async (_form: string) => opened), close: jest.fn(async () => true)};
 NativeModules.MpeiMailTransport = transport;
 const {MailSessionProvider, useMailSession} = require('../src/Mail/MailSession') as
   typeof import('../src/Mail/MailSession');
@@ -35,6 +35,11 @@ describe('mail account selection', () => {
     await ReactTestRenderer.act(() => root.update(view(true)));
     expect(session.login).toBe('mail-fixture');
     expect(transport.open).toHaveBeenCalledTimes(1);
+    const form = new URLSearchParams(transport.open.mock.calls[0][0]);
+    expect(Object.fromEntries(form)).toEqual({
+      curl: 'Z2FowaZ2F', flags: '0', forcedownlevel: '0', formdir: '2',
+      username: 'mail-fixture', password: 'fixture', isUtf8: '1', trusted: '0', chkBsc: '1',
+    });
     await ReactTestRenderer.act(async () => await session.signOut());
     expect(session.login).toBeUndefined();
     expect(transport.open).toHaveBeenCalledTimes(1);

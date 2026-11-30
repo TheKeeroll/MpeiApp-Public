@@ -4,10 +4,11 @@
 
 static const NSUInteger MailAttachmentLimit = 12 * 1024 * 1024;
 static const NSUInteger MailTextLimit = 256 * 1024;
+static NSString *const MailOrigin = @"https://mail.mpei.ru";
+static NSString *const MailLogonPage = @"https://mail.mpei.ru/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2";
 
 @interface MailTransport : NSObject <RCTBridgeModule, NSURLSessionDownloadDelegate>
 @property(nonatomic, strong) NSURLSession *session;
-@property(nonatomic, copy) NSString *authorization;
 @property(nonatomic, strong) NSURLSessionDownloadTask *attachmentTask;
 @property(nonatomic) NSUInteger attachmentGeneration;
 @end
@@ -38,11 +39,33 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
 
 - (NSURLRequest *)requestForPath:(NSString *)path
 {
-  NSURL *url = [NSURL URLWithString:[@"https://mail.mpei.ru" stringByAppendingString:path]];
+  NSURL *url = [NSURL URLWithString:[MailOrigin stringByAppendingString:path]];
   if (!url || ![url.host isEqualToString:@"mail.mpei.ru"]) return nil;
-  NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-  [request setValue:self.authorization forHTTPHeaderField:@"Authorization"];
-  return request;
+  return [NSURLRequest requestWithURL:url];
+}
+
+- (NSURL *)redirectTarget:(NSHTTPURLResponse *)response
+{
+  if (response.statusCode != 302 && response.statusCode != 303) return nil;
+  NSString *location = [response valueForHTTPHeaderField:@"Location"];
+  if (!location.length) return nil;
+  NSURL *target = [NSURL URLWithString:location relativeToURL:response.URL].absoluteURL;
+  if (![target.scheme isEqualToString:@"https"] || ![target.host.lowercaseString isEqualToString:@"mail.mpei.ru"] ||
+      (target.port && target.port.integerValue != 443) || target.user.length || target.password.length) return nil;
+  return target;
+}
+
+- (BOOL)isLogonPage:(NSURL *)url
+{
+  return [url.path.lowercaseString isEqualToString:@"/cookieauth.dll"] &&
+    [url.query.lowercaseString hasPrefix:@"getlogon"];
+}
+
+- (BOOL)requiresSignIn:(NSURLResponse *)response
+{
+  if (![response isKindOfClass:NSHTTPURLResponse.class]) return NO;
+  NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+  return http.statusCode == 401 || [self isLogonPage:[self redirectTarget:http]];
 }
 
 - (void)read:(NSString *)path resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
@@ -214,7 +237,7 @@ RCT_EXPORT_METHOD(releaseAttachment:(RCTPromiseResolveBlock)resolve rejecter:(RC
   resolve(nil);
 }
 
-RCT_EXPORT_METHOD(open:(NSString *)login password:(NSString *)password
+RCT_EXPORT_METHOD(open:(NSString *)form
                   resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
   if (self.session) {
@@ -227,15 +250,36 @@ RCT_EXPORT_METHOD(open:(NSString *)login password:(NSString *)password
   config.timeoutIntervalForResource = 15;
   config.URLCache = nil;
   config.URLCredentialStorage = nil;
-  NSData *pair = [[NSString stringWithFormat:@"%@:%@", login, password] dataUsingEncoding:NSUTF8StringEncoding];
-  self.authorization = [@"Basic " stringByAppendingString:[pair base64EncodedStringWithOptions:0]];
-  self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:nil];
-  [self read:@"/owa/?modurl=0" resolve:resolve reject:reject];
+  NSURLSession *candidate = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:nil];
+  self.session = candidate;
+  NSMutableURLRequest *logon = [[self requestForPath:@"/CookieAuth.dll?Logon"] mutableCopy];
+  logon.HTTPMethod = @"POST";
+  logon.HTTPBody = [form dataUsingEncoding:NSUTF8StringEncoding];
+  [logon setValue:@"application/x-www-form-urlencoded; charset=UTF-8" forHTTPHeaderField:@"Content-Type"];
+  [logon setValue:MailOrigin forHTTPHeaderField:@"Origin"];
+  [logon setValue:MailLogonPage forHTTPHeaderField:@"Referer"];
+  [logon setValue:@"PBack=0" forHTTPHeaderField:@"Cookie"];
+  [[candidate dataTaskWithRequest:logon completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    dispatch_async(self.methodQueue, ^{
+      if (self.session != candidate || error || ![response isKindOfClass:NSHTTPURLResponse.class]) {
+        reject(@"MAIL_NETWORK", @"Mail server unavailable", nil);
+        return;
+      }
+      NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+      NSURL *target = [self redirectTarget:http];
+      if (![target.path isEqualToString:@"/owa"] && ![target.path isEqualToString:@"/owa/"]) {
+        NSInteger code = [self isLogonPage:target] ? 401 : http.statusCode;
+        reject([NSString stringWithFormat:@"MAIL_HTTP_%ld", (long)code], @"Mail server returned an error", nil);
+        return;
+      }
+      [self read:@"/owa/" resolve:resolve reject:reject];
+    });
+  }] resume];
 }
 
 RCT_EXPORT_METHOD(get:(NSString *)path resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
-  if (!self.session || ![path hasPrefix:@"/owa/?"]) {
+  if (!self.session || (![path isEqualToString:@"/owa/"] && ![path hasPrefix:@"/owa/?"])) {
     reject(@"MAIL_REQUEST", @"Invalid mail request", nil);
     return;
   }
@@ -247,17 +291,26 @@ RCT_EXPORT_METHOD(close:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseReje
   [self clearPreview];
   NSURLSession *session = self.session;
   if (!session) {
-    resolve(nil);
+    resolve(@YES);
     return;
   }
-  NSURLRequest *logoff = [self requestForPath:@"/owa/logoff.owa"];
+  NSMutableURLRequest *logoff = [[self requestForPath:@"/owa/logoff.owa"] mutableCopy];
+  [logoff setValue:[MailOrigin stringByAppendingString:@"/owa/"] forHTTPHeaderField:@"Referer"];
+  NSURLRequest *inbox = [self requestForPath:@"/owa/"];
   self.session = nil;
-  self.authorization = nil;
   [session getAllTasksWithCompletionHandler:^(NSArray<NSURLSessionTask *> *tasks) {
     for (NSURLSessionTask *task in tasks) [task cancel];
     [[session dataTaskWithRequest:logoff completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-      [session finishTasksAndInvalidate];
-      resolve(nil);
+      if (!error && [response isKindOfClass:NSHTTPURLResponse.class] &&
+          ((NSHTTPURLResponse *)response).statusCode == 200) {
+        [[session dataTaskWithRequest:inbox completionHandler:^(NSData *body, NSURLResponse *check, NSError *checkError) {
+          [session finishTasksAndInvalidate];
+          resolve(@(!checkError && [self requiresSignIn:check]));
+        }] resume];
+      } else {
+        [session finishTasksAndInvalidate];
+        resolve(@(!error && [self requiresSignIn:response]));
+      }
     }] resume];
   }];
 }
