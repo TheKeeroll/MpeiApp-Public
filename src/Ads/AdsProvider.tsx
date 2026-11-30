@@ -54,6 +54,7 @@ const initialStickyReservedHeights: StickyReservedHeights = {
   [AD_PLACEMENTS.detailedMarks]: 0,
   [AD_PLACEMENTS.recordBook]: 0,
   [AD_PLACEMENTS.stipends]: 0,
+  [AD_PLACEMENTS.mailInbox]: 0,
 };
 
 let mobileAdsInitializationPromise: Promise<void> | undefined;

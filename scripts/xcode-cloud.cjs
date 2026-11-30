@@ -11,6 +11,9 @@ const PLACEMENTS = Object.freeze([
   'stickyBannerLoading', 'stickyBannerSkippedClasses', 'stickyBannerDetailedMarks', 'stickyBannerRecordBook',
   'stickyBannerStipends', 'rewarded',
 ]);
+const MAIL_PLACEMENTS = Object.freeze([
+  'inlineBannerMailEntry', 'inlineBannerMailMessage', 'inlineBannerMailLegacy', 'stickyBannerMailInbox',
+]);
 const AD_VARIABLE = (platform, placement) => `MPEIAPP_YANDEX_AD_${platform.toUpperCase()}_${placement.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase()}`;
 
 function configurationVariables() {
@@ -24,6 +27,9 @@ function configurationVariables() {
     {name: 'MPEIAPP_DRAGONET_SUBSCRIPTION_PATH_PREFIX', required: false, default: '/sub'},
     ...['ios', 'android'].flatMap(platform => PLACEMENTS.map(placement => ({
       name: AD_VARIABLE(platform, placement), required: platform === 'ios',
+    }))),
+    ...['ios', 'android'].flatMap(platform => MAIL_PLACEMENTS.map(placement => ({
+      name: AD_VARIABLE(platform, placement), required: false,
     }))),
   ];
 }
@@ -65,9 +71,9 @@ function readClientConfiguration(env) {
     if (telegram.protocol !== 'https:' || telegram.username || telegram.password || telegram.pathname === '/') throw new Error();
   } catch { problems.push('MPEIAPP_DRAGONET_TELEGRAM_URL'); }
   for (const platform of ['ios', 'android']) {
-    for (const placement of PLACEMENTS) {
+    for (const placement of [...PLACEMENTS, ...MAIL_PLACEMENTS]) {
       const name = AD_VARIABLE(platform, placement);
-      const value = string(name, platform === 'ios');
+      const value = string(name, platform === 'ios' && PLACEMENTS.includes(placement));
       if (value.startsWith('demo-')) problems.push(name);
       config.YANDEX_AD_UNIT_IDS[platform][placement] = value;
     }

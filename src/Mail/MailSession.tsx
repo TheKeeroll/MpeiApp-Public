@@ -1,0 +1,137 @@
+import React from 'react';
+import {NativeModules} from 'react-native';
+import BARSAPI from '../Common/Globals';
+import {parseInbox, parseMessage, type MailMessage, type MailSummary} from './OwaReader';
+
+type Credentials = {login: string; password: string};
+type Transport = {
+  open: (login: string, password: string) => Promise<string>;
+  get: (path: string) => Promise<string>;
+  close: () => Promise<void>;
+};
+type State = {
+  login?: string;
+  messages: MailSummary[];
+  busy: boolean;
+  error?: string;
+};
+type Session = State & {
+  barsLoggedIn: boolean;
+  signIn: (credentials: Credentials, fromBars?: boolean) => Promise<void>;
+  signOut: () => Promise<void>;
+  read: (id: string) => Promise<MailMessage>;
+  refresh: () => Promise<void>;
+};
+
+const empty: State = {messages: [], busy: false};
+const context = React.createContext<Session | null>(null);
+const transport: Transport | undefined = NativeModules.MpeiMailTransport;
+const inboxPath = '/owa/?modurl=0';
+
+export const MailSessionProvider: React.FC<React.PropsWithChildren<{
+  barsLoggedIn: boolean;
+  legacy: boolean;
+}>> = ({barsLoggedIn, legacy, children}) => {
+  const [state, setState] = React.useState<State>(empty);
+  const active = React.useRef<'manual' | 'bars' | undefined>(undefined);
+  const busy = React.useRef(false);
+  const generation = React.useRef(0);
+  const previousAttempt = React.useRef<string | undefined>(undefined);
+
+  const closeSession = React.useCallback(async () => {
+    const request = ++generation.current;
+    active.current = undefined;
+    busy.current = true;
+    setState({...empty, busy: true});
+    try {
+      await transport?.close().catch(() => {});
+    } finally {
+      if (request === generation.current) {
+        busy.current = false;
+        setState(empty);
+      }
+    }
+  }, []);
+
+  const signOut = async () => {
+    if (barsLoggedIn) previousAttempt.current = BARSAPI.GetCreds().login;
+    await closeSession();
+  };
+
+  const signIn = React.useCallback(async ({login, password}: Credentials, fromBars = false) => {
+    login = login.trim();
+    if (busy.current || active.current || !login || !password) return;
+    const request = ++generation.current;
+    active.current = fromBars ? 'bars' : 'manual';
+    busy.current = true;
+    setState({...empty, busy: true});
+    try {
+      if (!transport) throw new Error('Mail transport unavailable');
+      const messages = parseInbox(await transport.open(login, password));
+      if (request === generation.current) setState({login, messages, busy: false});
+    } catch {
+      if (request === generation.current) {
+        await transport?.close().catch(() => {});
+        if (request === generation.current) {
+          active.current = undefined;
+          setState({...empty, error: 'Не удалось войти в почту. Проверьте данные или откройте веб-почту.'});
+        }
+      }
+    } finally {
+      if (request === generation.current) busy.current = false;
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!barsLoggedIn) {
+      previousAttempt.current = undefined;
+      if (active.current === 'bars') void closeSession();
+      return;
+    }
+    const credentials = BARSAPI.GetCreds();
+    if (legacy || busy.current || active.current || previousAttempt.current === credentials.login ||
+        !credentials.login || !credentials.password) return;
+    previousAttempt.current = credentials.login;
+    void signIn(credentials, true);
+  }, [barsLoggedIn, closeSession, legacy, signIn, state.busy]);
+
+  const refresh = async () => {
+    if (!transport || !active.current || busy.current) return;
+    const request = generation.current;
+    busy.current = true;
+    setState(current => ({...current, busy: true, error: undefined}));
+    try {
+      const messages = parseInbox(await transport.get(inboxPath));
+      if (request === generation.current) setState(current => ({...current, messages, busy: false}));
+    } catch {
+      if (request === generation.current) {
+        setState(current => ({...current, busy: false, error: 'Не удалось обновить письма.'}));
+      }
+    } finally {
+      if (request === generation.current) busy.current = false;
+    }
+  };
+
+  const read = async (id: string) => {
+    if (!transport || !active.current || busy.current) throw new Error('Mail session unavailable');
+    const request = generation.current;
+    busy.current = true;
+    try {
+      const message = parseMessage(await transport.get('/owa/?ae=Item&t=IPM.Note&a=Read&id=' + encodeURIComponent(id)));
+      if (request !== generation.current) throw new Error('Mail session closed');
+      setState(current => ({...current, messages: current.messages.map(row =>
+        row.id === id ? {...row, unread: false} : row)}));
+      return message;
+    } finally {
+      if (request === generation.current) busy.current = false;
+    }
+  };
+
+  return <context.Provider value={{...state, barsLoggedIn, signIn, signOut, refresh, read}}>{children}</context.Provider>;
+};
+
+export const useMailSession = () => {
+  const session = React.useContext(context);
+  if (!session) throw new Error('MailSessionProvider is missing');
+  return session;
+};

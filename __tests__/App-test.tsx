@@ -16,7 +16,7 @@ jest.mock('react-native-paper', () => ({
   Provider: passThrough,
   useTheme: () => ({colors: {background: '#000000'}}),
 }));
-jest.mock('react-redux', () => ({Provider: passThrough}));
+jest.mock('react-redux', () => ({Provider: passThrough, useSelector: () => false}));
 jest.mock('../src/API/Redux/Store', () => ({Store: {}}));
 jest.mock('../src/Themes/Themes', () => ({THEME_DARK: {}, THEME_LIGHT: {}}));
 jest.mock('../src/Common/Globals', () => ({
@@ -25,6 +25,7 @@ jest.mock('../src/Common/Globals', () => ({
     LoginState: 'LOGGED_IN',
     Theme: {},
     SetLoginState: jest.fn(),
+    GetCreds: () => ({login: '', password: ''}),
   },
 }));
 jest.mock('../src/Screens/Navigator', () => () => <></>);
