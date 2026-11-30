@@ -4,11 +4,11 @@ import BARSMainScreen, { convertDate } from "./Marks/BARSMainScreen";
 import RecordBookScreen from "./RecordBook/RecordBookScreen";
 import ReportsScreen from "./Reports/ReportsScreen";
 import SkippedClassesScreen from "./SkippedClasses/SkippedClassesScreen";
-import { Linking, Text, TouchableOpacity, View} from "react-native";
+import { Text, TouchableOpacity, View} from "react-native";
 import { DrawerActions, getFocusedRouteNameFromRoute } from "@react-navigation/native";
 import BARSAPI from "../../Common/Globals";
 import { CapitalizeFirstChar } from "../../Common/Globals";
-import { SCREEN_SIZE, URLS } from "../../Common/Constants";
+import { SCREEN_SIZE } from "../../Common/Constants";
 // @ts-expect-error
 import * as EIcon from "react-native-vector-icons/Entypo";
 // @ts-expect-error
@@ -240,39 +240,6 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
     const [pressedId, setPressedId] = useState(0)
     const {colors} = useTheme<CustomTheme>()
     const insets = useSafeAreaInsets();
-    let mail_str = 'загрузка...'
-    let mail_color = colors.warning
-    let mail_button_flag = false
-    let mail_retry_flag = false
-    const mail = useSelector((state: RootState)=>state.Mail)
-    if (mail.status != 'LOADING'){
-        try {
-            if (mail.status === 'FAILED' || mail.data?.unreadCount == 'не удалось обновить'){
-                mail_str = 'не удалось обновить'
-                mail_color = colors.error
-                mail_retry_flag = true
-            } else if (mail.data?.unreadCount == '0'){
-                mail_str = 'новых писем нет'
-                mail_color = colors.accent
-                mail_button_flag = false
-            } else if (mail.data?.unreadCount == '1'){
-                mail_str = '1 новое письмо'
-                mail_button_flag = true
-            } else { // @ts-expect-error
-                if ((parseInt(mail.data?.unreadCount) >= 2) && (parseInt(mail.data?.unreadCount) <= 4)){
-                    mail_str = mail.data?.unreadCount + ' новых письма'
-                } else {
-                    mail_str = mail.data?.unreadCount + ' новых писем!'
-                    mail_color = colors.error
-                }
-                mail_button_flag = true
-            }
-        } catch (e: any) {
-            console.warn('Drawer, mail - ' + e.toString())
-        }
-    }
-
-
     let todayDate= convertDate(new Date().getDDMMYY())
 
     let activeStipendsCounter = 0
@@ -441,48 +408,6 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                 <View ref={inlineAd.viewportRef} collapsable={false} onLayout={inlineAd.onViewportLayout} style={{flex: 1}}>
                 <DrawerContentScrollView {...inlineAd.scrollProps} contentContainerStyle={{paddingBottom: 12}}>
                     <DrawerHeader/>
-                    <View style={{width: '90%', alignSelf: 'center', borderRadius: 5, marginTop: 10, minHeight: SCREEN_SIZE.height * .005, backgroundColor: colors.surface}}>
-                        <View style={{width: '100%', flexDirection: 'row'}}>
-                            <View style={{flex: 1, minWidth: 0}}>
-                                <View style={{width: '100%', flexDirection: 'column'}}>
-                                    <View style={{width: '100%', minHeight: '2%', alignItems: 'center', flexDirection: 'row'}}>
-                                        <IonIcon.default name={'mail-open-outline'} size={25} adjustsFontSizeToFit
-                                            color={withOpacity(colors.text, 80)}
-                                            style={{alignItems: 'flex-start', justifyContent: 'flex-start', borderRadius: 5, height: 35, marginLeft: 8, marginRight: 8, marginVertical: 8}}
-                                        />
-                                        <Text
-                                          numberOfLines={1}
-                                          adjustsFontSizeToFit
-                                          minimumFontScale={0.8}
-                                          style={{flexShrink: 0, fontSize: 14, textAlign: 'center', paddingVertical: 8, fontWeight: 'bold', color: colors.text}}>
-                                            {'Почта:'}
-                                        </Text>
-                                        <Text
-                                          numberOfLines={2}
-                                          adjustsFontSizeToFit
-                                          minimumFontScale={0.75}
-                                          style={{flex: 1, minWidth: 0, flexShrink: 1, fontSize: 14, marginLeft: 4, paddingVertical: 8, fontWeight: 'bold', color: withOpacity(mail_color, 90)}}>
-                                            {mail_str}
-                                        </Text>
-                                        {mail_retry_flag && (
-                                          <TouchableOpacity
-                                            accessibilityLabel={'Повторить проверку почты'}
-                                            onPress={() => { void BARSAPI.RetryDataSection('mail') }}
-                                            style={{marginLeft: 'auto', marginRight: 8, padding: 7}}
-                                          >
-                                            <IonIcon.default name={'reload-outline'} size={20} color={colors.textUnderline}/>
-                                          </TouchableOpacity>
-                                        )}
-                                    </View>
-                                    {(mail_button_flag) &&
-                                      <TouchableOpacity onPress={()=> Linking.openURL(mail.data?.mode == 'legacy' ? `${URLS.MAIL_LEGACY}/owa/?ae=Folder&t=IPF.Note` : (URLS.MAIL_MODERN + '/owa/'))} style={[{backgroundColor: colors.surface, borderRadius: 15, paddingLeft: '2%', alignItems: 'flex-start', justifyContent: 'space-evenly'}]}>
-                                          <Text adjustsFontSizeToFit style={{fontSize: 14, marginLeft: 8, marginBottom: 8, color: colors.textUnderline, fontWeight: 'bold'}}>{'Перейти в ОСЭП'}</Text>
-                                      </TouchableOpacity>
-                                    }
-                                </View>
-                            </View>
-                        </View>
-                    </View>
                     <SpacingBig/>
                     <DrawerButton
                         id={0}

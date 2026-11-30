@@ -25,6 +25,7 @@ import * as MtIcon from "react-native-vector-icons/MaterialIcons";
 import SettingsStack from "../Settings/SettingsStack.tsx";
 import AF2Screen from "./AF2Screen";
 import {GuestScheduleStack} from "../Schedule/ScheduleStack";
+import MailScreen from '../Mail/MailScreen';
 import {maskSavedPassword} from "../../Login/StudentAccountState";
 import {HelpAccordion, openBarsRegistration} from '../../Login/LoginHelp';
 import Button from '../../Login/AuthButton';
@@ -333,6 +334,15 @@ const LoginScreenWrapper : React.FC = () => {
                     title: 'Вход',
                     tabBarActiveTintColor: colors.textUnderline,
                     tabBarIcon: ()=><FIcon.default name={'log-in'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
+                }}
+            />
+            <Stack.Screen
+                name="mail"
+                component={MailScreen}
+                options={{
+                  title: 'Почта',
+                  tabBarActiveTintColor: colors.textUnderline,
+                  tabBarIcon: () => <FIcon.default name="mail" size={25} color={colors.text}/>,
                 }}
             />
             <Stack.Screen

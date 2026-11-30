@@ -10,8 +10,8 @@ import {GestureHandlerRootView} from "react-native-gesture-handler";
 import { CustomTheme, THEME_DARK, THEME_LIGHT } from "./src/Themes/Themes";
 import { Provider as PaperProvider, useTheme } from "react-native-paper";
 import LoadingScreen from "./src/Screens/LoadingScreen/LoadingScreen";
-import {Provider as ReduxProvider} from 'react-redux'
-import {Store} from "./src/API/Redux/Store";
+import {Provider as ReduxProvider, useSelector} from 'react-redux'
+import {Store, type RootState} from "./src/API/Redux/Store";
 import {} from './src/Extentions/date_e';
 import LoginScreenWrapper, { LoginScreenHeader } from "./src/Screens/Login/LoginScreen";
 import AF2Screen from "./src/Screens/Login/AF2Screen";
@@ -24,11 +24,14 @@ import './src/Vpn/VpnSubscriptionRuntime';
 import {useIOSScheduleWidgetSync} from './src/Widgets/useIOSScheduleWidgetSync';
 import {useAndroidScheduleWidgetSync} from './src/Widgets/useAndroidScheduleWidgetSync';
 import AppUpdateCheck from './src/Updates/AppUpdateCheck';
+import {MailSessionProvider} from './src/Mail/MailSession';
 const App: React.FC = () =>{
 
   const {colors} = useTheme<CustomTheme>()
   const insets = useSafeAreaInsets();
   const [loggedIn, setLoggedIn] = useState<LoginState>(BARSAPI.LoginState)
+  const legacyMail = useSelector((state: RootState) =>
+    state.Mail.status === 'LOADED' && state.Mail.data?.mode === 'legacy');
   useIOSScheduleWidgetSync(loggedIn);
   useAndroidScheduleWidgetSync(loggedIn);
   React.useEffect(() => {
@@ -68,7 +71,9 @@ const App: React.FC = () =>{
       case "LOGGED_IN": return <Navigator/>
     }
   }
-  return <>{renderScreen()}<AppUpdateCheck loginState={loggedIn}/></>;
+  return <MailSessionProvider barsLoggedIn={loggedIn === 'LOGGED_IN'} legacy={legacyMail}>
+    {renderScreen()}<AppUpdateCheck loginState={loggedIn}/>
+  </MailSessionProvider>;
 }
 
 

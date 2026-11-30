@@ -14,6 +14,7 @@ import {useTheme} from "react-native-paper";
 import {CustomTheme} from "../Themes/Themes";
 import SettingsStack from "./Settings/SettingsStack";
 import QRCodeScanner from "./QR-Scanner/QRCodeScanner";
+import MailScreen from './Mail/MailScreen';
 
 const Stack = createBottomTabNavigator()
 
@@ -38,6 +39,15 @@ const Navigator:React.FC = () => {
                           </Text>
                       </View>
                   )
+                }}
+            />
+            <Stack.Screen
+                name="mail"
+                component={MailScreen}
+                options={{
+                  title: 'Почта',
+                  tabBarActiveTintColor: colors.textUnderline,
+                  tabBarIcon: () => <FIcon.default name="mail" size={25} color={colors.text}/>,
                 }}
             />
             <Stack.Screen
