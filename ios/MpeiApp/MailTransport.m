@@ -1,14 +1,31 @@
 #import <React/RCTBridgeModule.h>
+#import <ImageIO/ImageIO.h>
+#include <string.h>
 
-@interface MailTransport : NSObject <RCTBridgeModule, NSURLSessionTaskDelegate>
+static const NSUInteger MailAttachmentLimit = 12 * 1024 * 1024;
+static const NSUInteger MailTextLimit = 256 * 1024;
+
+@interface MailTransport : NSObject <RCTBridgeModule, NSURLSessionDownloadDelegate>
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, copy) NSString *authorization;
+@property(nonatomic, strong) NSURLSessionDownloadTask *attachmentTask;
+@property(nonatomic) NSUInteger attachmentGeneration;
 @end
 
 @implementation MailTransport
 RCT_EXPORT_MODULE(MpeiMailTransport)
 
 + (BOOL)requiresMainQueueSetup { return NO; }
+
+- (dispatch_queue_t)methodQueue
+{
+  static dispatch_queue_t queue;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    queue = dispatch_queue_create("com.mpeiapp.mail", DISPATCH_QUEUE_SERIAL);
+  });
+  return queue;
+}
 
 - (void)URLSession:(NSURLSession *)session
               task:(NSURLSessionTask *)task
@@ -19,18 +36,23 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
   completionHandler(nil);
 }
 
-- (NSURLSessionDataTask *)taskForPath:(NSString *)path
-                         completion:(void (^)(NSData *, NSURLResponse *, NSError *))completion
+- (NSURLRequest *)requestForPath:(NSString *)path
 {
   NSURL *url = [NSURL URLWithString:[@"https://mail.mpei.ru" stringByAppendingString:path]];
+  if (!url || ![url.host isEqualToString:@"mail.mpei.ru"]) return nil;
   NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
   [request setValue:self.authorization forHTTPHeaderField:@"Authorization"];
-  return [self.session dataTaskWithRequest:request completionHandler:completion];
+  return request;
 }
 
 - (void)read:(NSString *)path resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
-  [[self taskForPath:path completion:^(NSData *data, NSURLResponse *response, NSError *error) {
+  NSURLRequest *request = [self requestForPath:path];
+  if (!request) {
+    reject(@"MAIL_REQUEST", @"Invalid mail request", nil);
+    return;
+  }
+  [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
     if (error || ![response isKindOfClass:NSHTTPURLResponse.class]) {
       reject(@"MAIL_NETWORK", @"Mail server unavailable", nil);
       return;
@@ -47,6 +69,151 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
   }] resume];
 }
 
+- (NSURL *)previewDirectory
+{
+  NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory
+                                                     inDomains:NSUserDomainMask].firstObject;
+  return [caches URLByAppendingPathComponent:@"mail-preview" isDirectory:YES];
+}
+
+- (void)clearPreview
+{
+  ++self.attachmentGeneration;
+  [self.attachmentTask cancel];
+  self.attachmentTask = nil;
+  [NSFileManager.defaultManager removeItemAtURL:[self previewDirectory] error:NULL];
+}
+
+- (void)URLSession:(NSURLSession *)session
+      downloadTask:(NSURLSessionDownloadTask *)task
+      didWriteData:(int64_t)bytesWritten
+ totalBytesWritten:(int64_t)totalBytesWritten
+ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite
+{
+  int64_t limit = [task.taskDescription isEqualToString:@"text"] ? MailTextLimit : MailAttachmentLimit;
+  if (totalBytesWritten > limit || totalBytesExpectedToWrite > limit) {
+    task.taskDescription = @"oversize";
+    [task cancel];
+  }
+}
+
+- (void)URLSession:(NSURLSession *)session
+      downloadTask:(NSURLSessionDownloadTask *)task
+didFinishDownloadingToURL:(NSURL *)location
+{
+  // Downloads use a completion handler to consume the temporary file.
+}
+
+- (NSDictionary *)attachmentAt:(NSURL *)location response:(NSURLResponse *)response kind:(NSString *)kind
+{
+  NSString *mime = response.MIMEType.lowercaseString;
+  BOOL isPdf = [kind isEqualToString:@"pdf"];
+  BOOL isText = [kind isEqualToString:@"text"];
+  BOOL matchesKind = isPdf ? [mime isEqualToString:@"application/pdf"]
+    : isText ? [mime isEqualToString:@"text/plain"]
+    : [mime isEqualToString:@"image/png"] || [mime isEqualToString:@"image/jpeg"];
+  if (mime.length && !matchesKind && ![mime isEqualToString:@"application/octet-stream"]) return nil;
+
+  if (isText) {
+    NSStringEncoding encoding = NSUTF8StringEncoding;
+    if (response.textEncodingName.length) {
+      CFStringEncoding charset = CFStringConvertIANACharSetNameToEncoding((__bridge CFStringRef)response.textEncodingName);
+      if (charset != kCFStringEncodingInvalidId) encoding = CFStringConvertEncodingToNSStringEncoding(charset);
+    }
+    NSString *text = [[NSString alloc] initWithContentsOfURL:location encoding:encoding error:NULL];
+    const unichar zero = 0;
+    if (!text || [text rangeOfString:[NSString stringWithCharacters:&zero length:1]].location != NSNotFound) return nil;
+    if ([text hasPrefix:@"\uFEFF"]) text = [text substringFromIndex:1];
+    return @{@"kind": @"text", @"text": text};
+  }
+
+  NSString *extension;
+  NSMutableDictionary *preview = [@{@"kind": kind} mutableCopy];
+  if (isPdf) {
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingFromURL:location error:NULL];
+    NSData *signature = [handle readDataUpToLength:5 error:NULL];
+    [handle closeAndReturnError:NULL];
+    if (signature.length != 5 || memcmp(signature.bytes, "%PDF-", 5) != 0) return nil;
+    extension = @"pdf";
+  } else {
+    CGImageSourceRef image = CGImageSourceCreateWithURL((__bridge CFURLRef)location, NULL);
+    if (!image) return nil;
+    NSString *type = (__bridge NSString *)CGImageSourceGetType(image);
+    NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(image, 0, NULL));
+    NSString *imageExtension = [type isEqualToString:@"public.png"] ? @"png"
+      : [type isEqualToString:@"public.jpeg"] ? @"jpg" : nil;
+    CFRelease(image);
+    NSNumber *width = properties[(__bridge NSString *)kCGImagePropertyPixelWidth];
+    NSNumber *height = properties[(__bridge NSString *)kCGImagePropertyPixelHeight];
+    if (!imageExtension || width.doubleValue <= 0 || height.doubleValue <= 0 ||
+        width.doubleValue * height.doubleValue > 12000000) return nil;
+    extension = imageExtension;
+    preview[@"width"] = width;
+    preview[@"height"] = height;
+  }
+
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSURL *directory = [self previewDirectory];
+  if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL]) return nil;
+  NSString *name = [NSUUID.UUID.UUIDString stringByAppendingPathExtension:extension];
+  NSURL *destination = [directory URLByAppendingPathComponent:name];
+  if (![files moveItemAtURL:location toURL:destination error:NULL]) return nil;
+  preview[@"uri"] = destination.absoluteString;
+  return preview;
+}
+
+RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  if (!self.session || ![path hasPrefix:@"/owa/attachment.ashx?"] || path.length > 8192 ||
+      ![@[@"image", @"pdf", @"text"] containsObject:kind]) {
+    reject(@"MAIL_REQUEST", @"Invalid attachment request", nil);
+    return;
+  }
+  NSURLRequest *request = [self requestForPath:path];
+  if (!request) {
+    reject(@"MAIL_REQUEST", @"Invalid attachment request", nil);
+    return;
+  }
+
+  [self clearPreview];
+  NSUInteger generation = self.attachmentGeneration;
+  self.attachmentTask = [self.session downloadTaskWithRequest:request
+    completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+      dispatch_sync(self.methodQueue, ^{
+        if (generation != self.attachmentGeneration) {
+          reject(@"MAIL_REQUEST", @"Attachment request was cancelled", nil);
+          return;
+        }
+        BOOL oversize = [self.attachmentTask.taskDescription isEqualToString:@"oversize"];
+        self.attachmentTask = nil;
+        NSNumber *size = nil;
+        [location getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+        NSUInteger limit = [kind isEqualToString:@"text"] ? MailTextLimit : MailAttachmentLimit;
+        if (oversize || size.unsignedLongLongValue > limit) {
+          reject(@"MAIL_ATTACHMENT_SIZE", @"Attachment is too large to preview", nil);
+          return;
+        }
+        if (error || !size || ![response isKindOfClass:NSHTTPURLResponse.class] ||
+            ((NSHTTPURLResponse *)response).statusCode != 200) {
+          reject(@"MAIL_NETWORK", @"Attachment unavailable", nil);
+          return;
+        }
+        NSDictionary *preview = [self attachmentAt:location response:response kind:kind];
+        if (preview) resolve(preview);
+        else reject(@"MAIL_RESPONSE", @"Invalid attachment", nil);
+      });
+    }];
+  self.attachmentTask.taskDescription = kind;
+  [self.attachmentTask resume];
+}
+
+RCT_EXPORT_METHOD(releaseAttachment:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  [self clearPreview];
+  resolve(nil);
+}
+
 RCT_EXPORT_METHOD(open:(NSString *)login password:(NSString *)password
                   resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
@@ -54,6 +221,7 @@ RCT_EXPORT_METHOD(open:(NSString *)login password:(NSString *)password
     reject(@"MAIL_BUSY", @"A mail session is already active", nil);
     return;
   }
+  [self clearPreview];
   NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
   config.timeoutIntervalForRequest = 15;
   config.timeoutIntervalForResource = 15;
@@ -76,19 +244,22 @@ RCT_EXPORT_METHOD(get:(NSString *)path resolver:(RCTPromiseResolveBlock)resolve 
 
 RCT_EXPORT_METHOD(close:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
+  [self clearPreview];
   NSURLSession *session = self.session;
   if (!session) {
     resolve(nil);
     return;
   }
-  NSURLSessionDataTask *task = [self taskForPath:@"/owa/logoff.owa"
-    completion:^(NSData *data, NSURLResponse *response, NSError *error) {
-      [session finishTasksAndInvalidate];
-      resolve(nil);
-    }];
+  NSURLRequest *logoff = [self requestForPath:@"/owa/logoff.owa"];
   self.session = nil;
   self.authorization = nil;
-  [task resume];
+  [session getAllTasksWithCompletionHandler:^(NSArray<NSURLSessionTask *> *tasks) {
+    for (NSURLSessionTask *task in tasks) [task cancel];
+    [[session dataTaskWithRequest:logoff completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+      [session finishTasksAndInvalidate];
+      resolve(nil);
+    }] resume];
+  }];
 }
 
 @end

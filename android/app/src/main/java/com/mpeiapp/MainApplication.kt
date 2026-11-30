@@ -1,6 +1,7 @@
 package com.mpeiapp
 
 import android.app.Application
+import android.os.Process
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -21,6 +22,8 @@ class MainApplication : Application(), ReactApplication {
 
     override fun onCreate() {
         super.onCreate()
-        ReactNativeInitializer.load(this)
+        if (Process.isApplicationUid(Process.myUid())) {
+            ReactNativeInitializer.load(this)
+        }
     }
 }

@@ -1,15 +1,16 @@
 import React from 'react';
-import {FlatList, Linking, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {BackHandler, FlatList, Image, Linking, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useIsFocused, type NavigationProp, type ParamListBase} from '@react-navigation/native';
 import {Button, TextInput, useTheme} from 'react-native-paper';
 import {useSelector} from 'react-redux';
+import {WebView} from 'react-native-webview';
 import type {RootState} from '../../API/Redux/Store';
 import BARSAPI from '../../Common/Globals';
 import {URLS} from '../../Common/Constants';
 import InlineBannerAd from '../../Ads/InlineBannerAd';
 import StickyBannerSlot from '../../Ads/StickyBannerSlot';
 import {YANDEX_INLINE_AD_PLACEMENTS, YANDEX_STICKY_AD_PLACEMENTS} from '../../Ads/AdPlacements';
-import {useMailSession} from '../../Mail/MailSession';
+import {useMailSession, type MailPreview} from '../../Mail/MailSession';
 import type {MailMessage} from '../../Mail/OwaReader';
 import type {CustomTheme} from '../../Themes/Themes';
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
@@ -20,6 +21,8 @@ const useConfirmedLegacyMail = () => {
   return mail.status === 'LOADED' && mail.data?.mode === 'legacy' ? mail.data : undefined;
 };
 
+type OpenAttachment = {name: string; content: MailPreview; page: number};
+
 export default function MailScreen({navigation}: {navigation: NavigationProp<ParamListBase>}) {
   const {colors} = useTheme<CustomTheme>();
   const focused = useIsFocused();
@@ -29,6 +32,7 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   const [login, setLogin] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [message, setMessage] = React.useState<MailMessage>();
+  const [attachment, setAttachment] = React.useState<OpenAttachment>();
   const [opening, setOpening] = React.useState(false);
   const [error, setError] = React.useState('');
 
@@ -49,13 +53,50 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
       setOpening(false);
     }
   };
-  const logout = () => {
-    setMessage(undefined);
+  const openAttachment = async (name: string, request: Parameters<typeof session.previewAttachment>[0], page = 0) => {
+    if (opening) return;
+    setOpening(true);
     setError('');
+    try {
+      setAttachment({name, content: await session.previewAttachment(request), page});
+    } catch (failure) {
+      const code = (failure as {code?: string} | null)?.code;
+      setError(code === 'MAIL_ATTACHMENT_SIZE'
+        ? 'Файл слишком большой для просмотра в приложении.'
+        : 'Не удалось открыть вложение.');
+    } finally {
+      setOpening(false);
+    }
+  };
+  const {releaseAttachment} = session;
+  const closeAttachment = React.useCallback(() => {
+    releaseAttachment();
+    setAttachment(undefined);
+    setError('');
+  }, [releaseAttachment]);
+  React.useEffect(() => releaseAttachment, [releaseAttachment]);
+  React.useEffect(() => {
+    if (!focused || (!message && !attachment)) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (opening) return true;
+      if (attachment) closeAttachment();
+      else {
+        setMessage(undefined);
+        setError('');
+      }
+      return true;
+    });
+    return () => back.remove();
+  }, [focused, message, attachment, opening, closeAttachment]);
+
+  const logout = () => {
+    closeAttachment();
+    setMessage(undefined);
     void session.signOut();
   };
   React.useEffect(() => {
     setMessage(undefined);
+    setAttachment(undefined);
     setError('');
   }, [session.login]);
 
@@ -71,15 +112,55 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
             <Button onPress={logout}>Выйти из почты</Button>
           </View>
           {notice ? <Text accessibilityRole="alert" style={[styles.notice, {color: colors.error}]}>{notice}</Text> : null}
-          {message ? (
+          {attachment ? (
+            <>
+              <Button disabled={opening} onPress={closeAttachment}>К письму</Button>
+              <Text numberOfLines={2} style={[styles.notice, {color: colors.text}]}>{attachment.name}</Text>
+              {attachment.content.kind === 'pdf' ? (
+                <WebView
+                  source={{uri: attachment.content.uri}}
+                  originWhitelist={['*']}
+                  onShouldStartLoadWithRequest={({url}) =>
+                    attachment.content.kind === 'pdf' && url === attachment.content.uri}
+                  allowingReadAccessToURL={attachment.content.uri}
+                  javaScriptEnabled={false}
+                  sharedCookiesEnabled={false}
+                  dataDetectorTypes="none"
+                  incognito
+                  onError={() => setError('Не удалось открыть PDF.')}/>
+              ) : (
+                <ScrollView contentContainerStyle={styles.content}>
+                  {attachment.content.kind === 'text'
+                    ? <Text selectable style={{color: colors.text}}>{attachment.content.text}</Text>
+                    : <Image source={{uri: attachment.content.uri}} accessibilityLabel={attachment.name}
+                        resizeMode="contain"
+                        style={{width: '100%', aspectRatio: attachment.content.width / attachment.content.height}}
+                        onError={() => setError('Не удалось показать изображение.')}/>}
+                </ScrollView>
+              )}
+              {attachment.content.kind === 'image' && (attachment.content.pageCount ?? 0) > 1 && (
+                <View style={styles.account}>
+                  <Button disabled={opening || attachment.page === 0}
+                    onPress={() => void openAttachment(attachment.name, attachment.page - 1, attachment.page - 1)}>Назад</Button>
+                  <Text style={{color: colors.text}}>{attachment.page + 1} / {attachment.content.pageCount}</Text>
+                  <Button disabled={opening || attachment.page + 1 === attachment.content.pageCount}
+                    onPress={() => void openAttachment(attachment.name, attachment.page + 1, attachment.page + 1)}>Далее</Button>
+                </View>
+              )}
+            </>
+          ) : message ? (
             <ScrollView contentContainerStyle={styles.content}>
-              <Button onPress={() => setMessage(undefined)}>К списку писем</Button>
+              <Button disabled={opening} onPress={() => {
+                setMessage(undefined);
+                setError('');
+              }}>К списку писем</Button>
               <Text style={[styles.title, {color: colors.text}]}>{message.subject || 'Без темы'}</Text>
               <Text style={{color: colors.text}}>{message.sender}</Text>
               <Text selectable style={{color: colors.text}}>{message.text}</Text>
-              {message.attachments.map((name, index) => (
-                <Text key={index} style={{color: colors.text}}>{name}</Text>
-              ))}
+              {message.attachments.map(({name, preview}, index) => preview
+                ? <Button key={index} mode="outlined" icon="paperclip" disabled={opening}
+                    onPress={() => void openAttachment(name, preview)}>{name}</Button>
+                : <Text key={index} style={{color: colors.text}}>{name}</Text>)}
               {message.attachments.length ? <Button onPress={() => openWebMail()}>Вложения в веб-почте</Button> : null}
               {focused && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailMessage}/>}
             </ScrollView>
