@@ -1,4 +1,6 @@
 import {parse} from 'node-html-parser';
+import {URL, URLSearchParams} from 'react-native-url-polyfill';
+import {URLS} from '../Common/Constants';
 
 export type MailSummary = {
   id: string;
@@ -9,7 +11,13 @@ export type MailSummary = {
 
 export type MailMessage = Pick<MailSummary, 'subject' | 'sender'> & {
   text: string;
-  attachments: string[];
+  attachments: MailAttachment[];
+};
+
+export type MailAttachmentKind = 'image' | 'pdf' | 'text';
+export type MailAttachment = {
+  name: string;
+  preview?: {path: string; kind: MailAttachmentKind};
 };
 
 export type MailFolder = {id: string; name: string};
@@ -50,16 +58,38 @@ export const parseInbox = (html: string): MailListing => {
   return {messages: [...messages.values()], folders: [...folders.values()]};
 };
 
+const attachmentPreview = (name: string, href: string): MailAttachment['preview'] => {
+  const extension = /\.(png|jpe?g|pdf|txt)(?:\s*\([^)]*\))?$/i.exec(name)?.[1].toLowerCase();
+  if (!extension) return undefined;
+
+  try {
+    const url = new URL(href, URLS.MAIL_MODERN + '/owa/');
+    const path = url.pathname.toLowerCase();
+    if (url.origin !== URLS.MAIL_MODERN || url.username || url.password || url.hash ||
+        path !== '/owa/attachment.ashx' || !url.search) return undefined;
+    const kind = extension === 'pdf' ? 'pdf' : extension === 'txt' ? 'text' : 'image';
+    return {path: path + url.search, kind};
+  } catch {
+    return undefined;
+  }
+};
+
 export const parseMessage = (html: string): MailMessage => {
   const page = parse(html);
   const body = page.querySelector('div.bdy') ?? page.querySelector('td.bdy');
   if (!body) throw new Error('Unrecognized message');
+  const bodyLinks = new Set(body.querySelectorAll('a'));
   for (const node of body.querySelectorAll('script, style, iframe')) node.remove();
   return {
     subject: page.querySelector('.sub')?.text.trim() ?? '',
     sender: page.querySelector('.rwRRO')?.text.trim() ?? '',
     text: body.structuredText.trim(),
     attachments: page.querySelectorAll('#divAtt a[href*="attachment.ashx"]')
-      .map(node => node.text.trim()).filter(Boolean),
+      .filter(node => !bodyLinks.has(node))
+      .map(node => {
+        const name = node.text.trim();
+        return {name, preview: attachmentPreview(name, node.getAttribute('href') ?? '')};
+      })
+      .filter(attachment => attachment.name),
   };
 };

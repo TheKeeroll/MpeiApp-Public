@@ -32,6 +32,11 @@
         <meta-data
             android:name="com.yandex.mobile.ads.AUTOMATIC_SDK_INITIALIZATION"
             android:value="false" />
+        <service
+            android:name=".MailPdfRendererService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":mail_pdf" />
         <receiver
             android:name=".ScheduleWidget"
             android:exported="false">

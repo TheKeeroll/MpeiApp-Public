@@ -1,13 +1,22 @@
 import React from 'react';
 import {NativeModules} from 'react-native';
 import BARSAPI from '../Common/Globals';
-import {parseInbox, parseMessage, type MailListing, type MailMessage} from './OwaReader';
+import {parseInbox, parseMessage, type MailAttachment, type MailAttachmentKind, type MailListing, type MailMessage} from './OwaReader';
 
 type Credentials = {login: string; password: string};
+type AttachmentRequest = NonNullable<MailAttachment['preview']> | number;
+export type MailPreview =
+  | {kind: 'image'; uri: string; width: number; height: number; pageCount?: number}
+  | {kind: 'pdf'; uri: string}
+  | {kind: 'text'; text: string};
+
 type Transport = {
   open: (login: string, password: string) => Promise<string>;
   get: (path: string) => Promise<string>;
   close: () => Promise<void>;
+  previewAttachment: (path: string, kind: MailAttachmentKind) => Promise<MailPreview>;
+  previewPdfPage: (index: number) => Promise<MailPreview>;
+  releaseAttachment: () => Promise<void>;
 };
 type State = MailListing & {
   login?: string;
@@ -22,6 +31,8 @@ type Session = State & {
   read: (id: string) => Promise<MailMessage>;
   refresh: () => Promise<void>;
   selectFolder: (id?: string) => Promise<void>;
+  previewAttachment: (attachment: AttachmentRequest) => Promise<MailPreview>;
+  releaseAttachment: () => void;
 };
 
 const empty: State = {messages: [], folders: [], busy: false};
@@ -133,8 +144,27 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     }
   };
 
+  const previewAttachment = async (attachment: AttachmentRequest) => {
+    if (!transport || !active.current || busy.current) throw new Error('Mail session unavailable');
+    const request = generation.current;
+    busy.current = true;
+    try {
+      const preview = typeof attachment === 'number'
+        ? await transport.previewPdfPage(attachment)
+        : await transport.previewAttachment(attachment.path, attachment.kind);
+      if (request !== generation.current) throw new Error('Mail session closed');
+      return preview;
+    } finally {
+      if (request === generation.current) busy.current = false;
+    }
+  };
+
+  const releaseAttachment = React.useCallback(() => {
+    void transport?.releaseAttachment?.().catch(() => {});
+  }, []);
+
   return <context.Provider value={{...state, barsLoggedIn, signIn, signOut, read, selectFolder,
-    refresh: () => selectFolder(state.folderId)}}>{children}</context.Provider>;
+    previewAttachment, releaseAttachment, refresh: () => selectFolder(state.folderId)}}>{children}</context.Provider>;
 };
 
 export const useMailSession = () => {
