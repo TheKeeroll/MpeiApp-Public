@@ -1,15 +1,14 @@
 import {
     Alert,
-    Dimensions,
-    LayoutAnimation, ScrollView,
+    KeyboardAvoidingView, LayoutAnimation, Platform, ScrollView,
     Text,
     TouchableOpacity,
     View,
 } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {loadingProgressService} from "../../Loading/LoadingProgressService";
 import {LOADING_PROGRESS_KEYS} from "../../Loading/LoadingProgressKeys";
-import React, {useEffect, useState} from "react";
+import React, {useRef, useState} from "react";
 import BARSAPI from "../../Common/Globals";
 import LoadingScreen from "../LoadingScreen/LoadingScreen";
 import {TextInput, useTheme} from "react-native-paper";
@@ -18,6 +17,7 @@ import {isBARSError} from "../../API/Error/Error";
 import MapScreen from "../Map/MapScreen";
 import {openSupportChat} from "../Settings/Components";
 import {createBottomTabNavigator} from "@react-navigation/bottom-tabs";
+import {useIsFocused} from '@react-navigation/native';
 import FIcon from "@react-native-vector-icons/feather/static";
 import MtIcon from "@react-native-vector-icons/material-icons/static";
 import SettingsStack from "../Settings/SettingsStack.tsx";
@@ -27,6 +27,7 @@ import MailScreen from '../Mail/MailScreen';
 import {maskSavedPassword} from "../../Login/StudentAccountState";
 import {HelpAccordion, openBarsRegistration} from '../../Login/LoginHelp';
 import Button from '../../Login/AuthButton';
+import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
 
 export {default as Button} from '../../Login/AuthButton';
 
@@ -36,7 +37,6 @@ type HelpSection = 'credentials' | 'twoFactor' | 'guestAccess' | 'privacy' | 'su
 
 const Help: React.FC<{onBack: ()=>void}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
-    const insets = useSafeAreaInsets();
     const [expandedSection, setExpandedSection] = useState<HelpSection>()
 
     const toggleSection = (section: HelpSection) => {
@@ -47,7 +47,7 @@ const Help: React.FC<{onBack: ()=>void}> = (props) => {
     const paragraphStyle = {fontSize: 15, lineHeight: 22, color: withOpacity(colors.text, 85), marginBottom: 12}
     const warningStyle = {...paragraphStyle, color: withOpacity(colors.warning, 90)}
     return (
-        <SafeAreaView style={{flex: 1, width: '90%', minHeight: (Dimensions.get("window").height * 0.7), borderRadius: 5, paddingTop: insets.top, paddingBottom: insets.bottom + 36, alignSelf: 'center', justifyContent: 'flex-start'}}>
+        <View style={{flex: 1, width: '90%', maxWidth: 520, alignSelf: 'center', paddingBottom: 12}}>
             <ScrollView style={{flex: 1, width: '100%'}} contentContainerStyle={{paddingVertical: '2%'}}>
                 <Text style={{fontSize: 20, fontWeight: 'bold', color: colors.text, marginBottom: 8}}>Добро пожаловать!</Text>
                 <Text style={{fontSize: 16, lineHeight: 23, color: withOpacity(colors.text, 85), marginBottom: 18}}>
@@ -106,8 +106,8 @@ const Help: React.FC<{onBack: ()=>void}> = (props) => {
                     </Text>
                 </HelpAccordion>
             </ScrollView>
-            <Button title={'Назад'} onPress={props.onBack.bind(this)} style={{marginTop: '2%', marginBottom: 36, alignSelf: 'center', width: '60%', aspectRatio: 4.8}}/>
-        </SafeAreaView>
+            <Button title={'Назад'} onPress={props.onBack} style={{marginTop: 8, alignSelf: 'center', width: '60%', minHeight: 44}}/>
+        </View>
     )
 }
 
@@ -157,7 +157,7 @@ const StudentsNotFoundPanel: React.FC = () => {
     }
 
     return (
-        <View style={{width: '90%', maxWidth: 400, marginTop: '10%'}}>
+        <View style={{width: '90%', maxWidth: 400, marginTop: 24}}>
             <View
                 accessible
                 accessibilityLabel={`Сохранённые данные аккаунта. Логин: ${credentials.login}. Пароль скрыт.`}
@@ -195,124 +195,128 @@ const StudentsNotFoundPanel: React.FC = () => {
 
 const LoginScreen: React.FC = () => {
     const {colors} = useTheme<CustomTheme>()
+    const focused = useIsFocused()
     const [login, setLogin] = useState('')
     const [password, setPassword] = useState('')
     const [showingHelp, setShowingHelp] = useState(false)
     const [showLoading, setShowLoading] = useState(false)
     const [showingAF2, setShowingAF2] = useState(false)
-    let isMounted = false
-    useEffect(()=>{
-        isMounted = true
-        return ()=>{isMounted = false}
-    })
+    const submitting = useRef(false)
+    const canSubmit = Boolean(login.trim() && password)
 
-    const shHCb = ()=> {
+    const toggleHelp = () => {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
-        if(isMounted)setShowingHelp(p=>!p)
+        setShowingHelp(value => !value)
     }
 
-    const insets = useSafeAreaInsets();
-    return (
-        <SafeAreaView style={{
-            flex: 1,
-            backgroundColor: colors.background,
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom,
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
-            alignItems: 'center',
-        }}>
-          <LoginScreenHeader/>
-              {BARSAPI.LoginState === 'STUDENTS_NOT_FOUND' ? <StudentsNotFoundPanel/> : showingHelp ? <Help onBack={shHCb}/>: showLoading ? <LoadingScreen progressKey={LOADING_PROGRESS_KEYS.login} fallbackLabel={'Проверка логина и пароля...'}/> :
-                showingAF2 ? <AF2Screen onBack={() => {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
-                    setShowingAF2(false)
-                }}/> :
-                <View style={{width: '90%', maxWidth: 400, marginTop: '10%'}}>
-                    <TextInput
-                      onChangeText={t=>setLogin(t)}
-                      value={login}
-                      textColor={colors.text}
-                      placeholder={'Логин'}
-                      textContentType={'username'}
-                      placeholderTextColor={withOpacity(colors.text, 40)}
-                      underlineColor={colors.text}
-                      activeUnderlineColor={colors.textUnderline}
-                      style={{backgroundColor: colors.background, borderRadius: 0}}
-                      theme={{colors}}
-                    />
-                    <TextInput
-                      onChangeText={t=>setPassword(t)}
-                      value={password}
-                      textColor={colors.text}
-                      placeholder={'Пароль'}
-                      textContentType={'password'}
-                      secureTextEntry
-                      placeholderTextColor={withOpacity(colors.text, 40)}
-                      underlineColor={colors.text}
-                      activeUnderlineColor={colors.textUnderline}
-                      style={{backgroundColor: colors.background, borderRadius: 0}}
-                      theme={{colors}}
-                    />
-                    <View style={{height: '7%'}}/>
-                    <View style={{marginBottom: '4%', flexDirection: 'row', width: '90%', alignSelf: 'center', justifyContent: 'space-between'}}>
-                        <View style={{ flexDirection: 'column',  width: '66%', alignSelf: 'flex-start', alignItems: 'flex-start'}}>
-                            <Button title={'Войти'} onPress={()=>{
-                                const progress = loadingProgressService.start(
-                                    LOADING_PROGRESS_KEYS.login,
-                                    'Проверка логина и пароля...',
-                                )
-                                LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
-                                setShowLoading(true)
-                                setTimeout(()=>{
-                                    loadingProgressService.advance(progress, 'Запрос к БАРС...')
-                                    BARSAPI.Login({login, password}).then((r)=>{
-                                    if (r === 'QUESTIONNAIRES_REQUIRED') {
-                                        loadingProgressService.complete(progress)
-                                        return
-                                    }
-                                    if (r === "NEED_2FA") {
-                                        loadingProgressService.complete(progress)
-                                        LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
-                                        setShowLoading(false)
-                                        setShowingAF2(true)
-                                        return
-                                    }
-                                    if (r === 'STUDENTS_NOT_FOUND') {
-                                        loadingProgressService.complete(progress)
-                                        BARSAPI.EnterStudentsNotFoundState()
-                                        return
-                                    }
-                                    if (r === 'CANCELLED') {
-                                        loadingProgressService.fail(progress)
-                                        return
-                                    }
-                                    if (r === 'ONLINE') {
-                                        loadingProgressService.complete(progress)
-                                        void BARSAPI.LoadOnlineData()
-                                    }
-                                }, (e: any)=>{
-                                    loadingProgressService.fail(progress)
-                                    LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
-                                    setShowLoading(false)
-                                    Alert.alert('Ошибка!', isBARSError(e) ? e.message : e.toString())
-                                    BARSAPI.SetLoginState('NOT_LOGGED_IN')
-                                })
-                              }, 250)
-                            }} style={{ width: '100%', aspectRatio: 4.8, marginVertical: '5%' }}/>
+    const handleLogin = async () => {
+        if (!canSubmit || submitting.current) return
+        submitting.current = true
+        const progress = loadingProgressService.start(LOADING_PROGRESS_KEYS.login, 'Проверка логина и пароля...')
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
+        setShowLoading(true)
+        try {
+            loadingProgressService.advance(progress, 'Запрос к БАРС...')
+            const result = await BARSAPI.Login({login: login.trim(), password})
+            if (result === 'CANCELLED') {
+                loadingProgressService.fail(progress)
+                setShowLoading(false)
+                return
+            }
+            loadingProgressService.complete(progress)
+            if (result === 'NEED_2FA') {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
+                setShowLoading(false)
+                setShowingAF2(true)
+            } else if (result === 'STUDENTS_NOT_FOUND') {
+                BARSAPI.EnterStudentsNotFoundState()
+            } else if (result === 'ONLINE') {
+                void BARSAPI.LoadOnlineData()
+            }
+        } catch (error) {
+            loadingProgressService.fail(progress)
+            LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
+            setShowLoading(false)
+            Alert.alert('Ошибка!', isBARSError(error) ? error.message : String(error))
+            BARSAPI.SetLoginState('NOT_LOGGED_IN')
+        } finally {
+            submitting.current = false
+        }
+    }
 
-                            <View style={{marginBottom: '4%', flexDirection: 'row', width: '100%', alignSelf: 'center', justifyContent: 'space-between'}}>
-                                <Button title={'Поддержка'} onPress={() => openSupportChat('vk')} style={{ width: '66%', aspectRatio: 4.8, marginVertical: '5%' }}/>
-                            </View>
+    const renderContent = () => {
+        if (showLoading) return <LoadingScreen progressKey={LOADING_PROGRESS_KEYS.login} fallbackLabel="Проверка логина и пароля..."/>
+        if (showingAF2) return <AF2Screen
+            visible={focused}
+            header={<LoginScreenHeader/>}
+            onBack={() => {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
+                setShowingAF2(false)
+            }}
+        />
+        if (showingHelp) return <Help onBack={toggleHelp}/>
+        if (BARSAPI.LoginState === 'STUDENTS_NOT_FOUND') return (
+            <ScrollView style={{width: '100%'}} contentContainerStyle={{alignItems: 'center', paddingBottom: 24}}>
+                <LoginScreenHeader/>
+                <StudentsNotFoundPanel/>
+            </ScrollView>
+        )
+        return (
+            <KeyboardAvoidingView style={{flex: 1, width: '100%'}} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+                <ScrollView
+                    contentContainerStyle={{alignItems: 'center', paddingBottom: 24}}
+                    keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                    keyboardShouldPersistTaps="handled"
+                >
+                    <LoginScreenHeader/>
+                    <View style={{width: '90%', maxWidth: 400, marginTop: 24, gap: 12}}>
+                        <TextInput
+                            onChangeText={setLogin}
+                            value={login}
+                            textColor={colors.text}
+                            placeholder="Логин"
+                            textContentType="username"
+                            autoCapitalize="none"
+                            placeholderTextColor={withOpacity(colors.text, 40)}
+                            underlineColor={colors.text}
+                            activeUnderlineColor={colors.textUnderline}
+                            style={{backgroundColor: colors.background, borderRadius: 0}}
+                            theme={{colors}}
+                        />
+                        <TextInput
+                            onChangeText={setPassword}
+                            value={password}
+                            textColor={colors.text}
+                            placeholder="Пароль"
+                            textContentType="password"
+                            secureTextEntry
+                            onSubmitEditing={() => { void handleLogin() }}
+                            placeholderTextColor={withOpacity(colors.text, 40)}
+                            underlineColor={colors.text}
+                            activeUnderlineColor={colors.textUnderline}
+                            style={{backgroundColor: colors.background, borderRadius: 0}}
+                            theme={{colors}}
+                        />
+                        <View style={{flexDirection: 'row', gap: 12}}>
+                            <AnimatedActionButton icon="login" title="Войти" disabled={!canSubmit} visible={focused}
+                                onPress={() => { void handleLogin() }}/>
+                            <Button icon="question" onPress={toggleHelp} style={{width: 56, minHeight: 56}}/>
                         </View>
-                        <Button icon={'question'} onPress={shHCb} style={{alignSelf: 'flex-start', width: '20%', aspectRatio: 1, marginVertical: '3%'}}/>
+                        <Button title="Поддержка" onPress={() => openSupportChat('vk')}
+                            style={{alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 16}}/>
+                        <View style={{flexDirection: 'row'}}>
+                            <Text style={{fontWeight: 'bold', color: withOpacity(colors.text, 30)}}>Версия: </Text>
+                            <Text style={{fontWeight: 'bold', color: withOpacity(colors.text, 90)}}>{require('../../../package.json').version}</Text>
+                        </View>
                     </View>
-                    <View style={{flexDirection: 'row'}}>
-                        <Text style={{fontWeight: 'bold', color: withOpacity(colors.text, 30)}}>Версия: </Text>
-                        <Text style={{fontWeight: 'bold', color: withOpacity(colors.text, 90)}}>{require('../../../package.json').version}</Text>
-                    </View>
-                </View>
-              }
+                </ScrollView>
+            </KeyboardAvoidingView>
+        )
+    }
+
+    return (
+        <SafeAreaView edges={['top', 'left', 'right']} style={{flex: 1, backgroundColor: colors.background, alignItems: 'center'}}>
+            {renderContent()}
         </SafeAreaView>
     )
 }

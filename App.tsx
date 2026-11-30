@@ -1,6 +1,6 @@
 import * as React from 'react';
 import {  DeviceEventEmitter } from "react-native";
-import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {NavigationContainer} from "@react-navigation/native";
 import BARSAPI from "./src/Common/Globals";
 import Navigator from "./src/Screens/Navigator";
@@ -28,7 +28,6 @@ import {MailSessionProvider} from './src/Mail/MailSession';
 const App: React.FC = () =>{
 
   const {colors} = useTheme<CustomTheme>()
-  const insets = useSafeAreaInsets();
   const [loggedIn, setLoggedIn] = useState<LoginState>(BARSAPI.LoginState)
   const legacyMail = useSelector((state: RootState) =>
     state.Mail.status === 'LOADED' && state.Mail.data?.mode === 'legacy');
@@ -55,17 +54,9 @@ const App: React.FC = () =>{
         <SafeAreaView style={{
           flex: 1,
           backgroundColor: colors.background,
-          paddingTop: insets.top,
-          paddingBottom: insets.bottom,
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
           alignItems: 'center',
         }}>
-          <LoginScreenHeader/>
-          <AF2Screen onBack={function(): void {
-          console.warn("Need 2FA, going back to login screen");
-          BARSAPI.SetLoginState("NOT_LOGGED_IN")
-          } }/>
+          <AF2Screen header={<LoginScreenHeader/>} onBack={() => BARSAPI.SetLoginState("NOT_LOGGED_IN")}/>
         </SafeAreaView>
       )
       case "LOGGED_IN": return <Navigator/>
