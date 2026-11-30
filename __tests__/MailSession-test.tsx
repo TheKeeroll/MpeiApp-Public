@@ -7,7 +7,7 @@ jest.mock('../src/Common/Globals', () => ({
   default: {GetCreds: () => ({login: 'bars-fixture', password: 'fixture'})},
 }));
 
-const opened = '<input name="X-OWA-CANARY"><a class="lnkFldr">Входящие</a>';
+const opened = '<input name="X-OWA-CANARY"><a name="lnkFldr" href="?id=test-folder">Входящие</a>';
 const transport = {open: jest.fn(async () => opened), close: jest.fn(async () => {})};
 NativeModules.MpeiMailTransport = transport;
 const {MailSessionProvider, useMailSession} = require('../src/Mail/MailSession') as

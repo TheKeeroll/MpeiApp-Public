@@ -85,12 +85,26 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
             </ScrollView>
           ) : (
             <>
+              {session.folders.length > 0 && (
+                <ScrollView horizontal style={styles.folders} contentContainerStyle={styles.folderItems}>
+                  <Button mode={!session.folderId ? 'contained' : 'text'}
+                    disabled={session.busy || opening} onPress={() => void session.selectFolder()}>
+                    Входящие
+                  </Button>
+                  {session.folders.filter(folder => !/^входящие$|^inbox$/i.test(folder.name)).map(folder => (
+                    <Button key={folder.id} mode={session.folderId === folder.id ? 'contained' : 'text'}
+                      disabled={session.busy || opening} onPress={() => void session.selectFolder(folder.id)}>
+                      {folder.name}
+                    </Button>
+                  ))}
+                </ScrollView>
+              )}
               <FlatList
                 data={session.messages}
                 keyExtractor={item => item.id}
                 refreshing={session.busy}
                 onRefresh={() => void session.refresh()}
-                ListEmptyComponent={<Text style={[styles.notice, {color: colors.text}]}>Входящие пусты</Text>}
+                ListEmptyComponent={<Text style={[styles.notice, {color: colors.text}]}>В этой папке нет писем</Text>}
                 renderItem={({item}) => (
                   <Button mode="text" disabled={opening || session.busy} onPress={() => void openMessage(item.id)}
                     labelStyle={{color: colors.text, fontWeight: item.unread ? '700' : '400'}}>
@@ -161,4 +175,6 @@ const styles = StyleSheet.create({
   notice: {padding: 12},
   account: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12},
   accountName: {flexShrink: 1, fontWeight: '600'},
+  folders: {flexGrow: 0},
+  folderItems: {paddingHorizontal: 12, paddingBottom: 8, gap: 4},
 });
