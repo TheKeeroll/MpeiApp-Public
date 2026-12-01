@@ -8,7 +8,14 @@ jest.mock('../src/Common/Globals', () => ({
 }));
 
 const opened = '<input name="X-OWA-CANARY"><a name="lnkFldr" href="?id=test-folder">Входящие</a>';
-const transport = {open: jest.fn(async (_form: string) => opened), close: jest.fn(async () => true)};
+const transport = {
+  open: jest.fn(async (_form: string) => opened),
+  get: jest.fn(async (_path: string) => opened),
+  markUnread: jest.fn(async (_path: string, _form: string) => opened),
+  previewAttachment: jest.fn(async (_path: string, _kind: string, _encoding: string | null) =>
+    ({kind: 'text', text: '|К выдаче 99.50|'})),
+  close: jest.fn(async () => true),
+};
 NativeModules.MpeiMailTransport = transport;
 const {MailSessionProvider, useMailSession} = require('../src/Mail/MailSession') as
   typeof import('../src/Mail/MailSession');
@@ -53,5 +60,31 @@ describe('mail account selection', () => {
     await ReactTestRenderer.act(() => root.update(view(false)));
     expect(session.login).toBeUndefined();
     expect(transport.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('navigates with the OWA page links and preserves unread status when showing a payslip in the list', async () => {
+    const listing = (page: number) => '<form id="frm"><input type="hidden" name="X-OWA-CANARY" value="test">' +
+      '<input type="hidden" name="hidcmdpst"><a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=id%2B1&amp;slUsng=0">Входящие</a>' +
+      '<a onclick="onClkPg(2)">2</a><script>var a_sPg="' + page + '";</script>' +
+      '<table><tr style="font-weight:bold"><td><input name="chkmsg" value="payslip"></td>' +
+      '<td>Автоматизированная система рассылки расчетных листков</td><td><a onclick="onClkRdMsg()">Расчётный листок</a></td></tr></table></form>';
+    const path = '/owa/?ae=Folder&t=IPF.Note&id=id%2B1&slUsng=0&pg=2';
+    transport.open.mockResolvedValueOnce(listing(1));
+    transport.get.mockResolvedValueOnce(listing(2)).mockResolvedValueOnce(
+      '<div class="bdy">Кодировка CP 1251</div><div id="divAttt"><a href="attachment.ashx?attach=1">payslip.txt</a></div>');
+    transport.markUnread.mockResolvedValueOnce(listing(2));
+    await ReactTestRenderer.act(() => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
+    await ReactTestRenderer.act(async () => await session.selectPage(2));
+    expect(transport.get).toHaveBeenCalledWith(path);
+    await ReactTestRenderer.act(async () => {
+      const details = await session.inspectRow(session.messages[0]!);
+      expect(details.payout).toBe(9950);
+    });
+    const [postPath, form] = transport.markUnread.mock.calls[0]!;
+    expect(postPath).toBe(path);
+    expect(Object.fromEntries(new URLSearchParams(form))).toMatchObject({hidcmdpst: 'markunread', chkmsg: 'payslip'});
+    expect(session.messages[0]?.unread).toBe(true);
+    expect(transport.previewAttachment).toHaveBeenCalledWith('/owa/attachment.ashx?attach=1', 'text', 'windows-1251');
   });
 });

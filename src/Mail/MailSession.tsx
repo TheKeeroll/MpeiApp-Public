@@ -2,7 +2,10 @@ import React from 'react';
 import {NativeModules} from 'react-native';
 import {URLSearchParams} from 'react-native-url-polyfill';
 import BARSAPI from '../Common/Globals';
-import {parseInbox, parseMessage, type MailAttachment, type MailAttachmentKind, type MailListing, type MailMessage} from './OwaReader';
+import {isInboxFolder, mailPagePath, parseInbox, parseMessage, type MailAttachment,
+  type MailAttachmentKind, type MailListing, type MailMessage, type MailSummary} from './OwaReader';
+import {isPayslipSender, readPayslipAmount} from './PayslipMail';
+import {isPrometheusSender, readPrometheusCredentials} from './PrometheusMail';
 
 type Credentials = {login: string; password: string};
 type AttachmentRequest = NonNullable<MailAttachment['preview']> | number;
@@ -15,9 +18,15 @@ type Transport = {
   open: (form: string) => Promise<string>;
   get: (path: string) => Promise<string>;
   close: () => Promise<boolean>;
-  previewAttachment: (path: string, kind: MailAttachmentKind) => Promise<MailPreview>;
+  markUnread: (path: string, form: string) => Promise<string>;
+  previewAttachment: (path: string, kind: MailAttachmentKind, encoding: string | null) => Promise<MailPreview>;
   previewPdfPage: (index: number) => Promise<MailPreview>;
   releaseAttachment: () => Promise<void>;
+};
+export type MailRowDetails = {
+  attachments: MailAttachment[];
+  prometheus?: ReturnType<typeof readPrometheusCredentials>;
+  payout?: number;
 };
 type State = MailListing & {
   login?: string;
@@ -27,11 +36,16 @@ type State = MailListing & {
 };
 type Session = State & {
   barsLoggedIn: boolean;
+  canMarkUnread: boolean;
   signIn: (credentials: Credentials, fromBars?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   read: (id: string) => Promise<MailMessage>;
+  markUnread: (id: string) => Promise<void>;
+  enrichRow: (row: MailSummary) => Promise<MailRowDetails | undefined>;
+  inspectRow: (row: MailSummary) => Promise<MailRowDetails>;
   refresh: () => Promise<void>;
   selectFolder: (id?: string) => Promise<void>;
+  selectPage: (page: number) => Promise<void>;
   previewAttachment: (attachment: AttachmentRequest) => Promise<MailPreview>;
   releaseAttachment: () => void;
 };
@@ -40,6 +54,26 @@ const empty: State = {messages: [], folders: [], busy: false};
 const context = React.createContext<Session | null>(null);
 const transport: Transport | undefined = NativeModules.MpeiMailTransport;
 const inboxPath = '/owa/';
+const messagePath = (id: string) => inboxPath + '?ae=Item&t=IPM.Note&a=Read&id=' + encodeURIComponent(id);
+
+const fetchPreview = (client: Transport, attachment: NonNullable<MailAttachment['preview']>) =>
+  client.previewAttachment(attachment.path, attachment.kind, attachment.encoding ?? null);
+
+async function getRowDetails(client: Transport, row: MailSummary, message: MailMessage): Promise<MailRowDetails> {
+  const {attachments} = message;
+  const details: MailRowDetails = {attachments};
+  if (isPrometheusSender(row.sender) || isPrometheusSender(message.sender)) {
+    details.prometheus = readPrometheusCredentials(message.text);
+  }
+  if (isPayslipSender(row.sender, row.subject) || isPayslipSender(message.sender, message.subject)) {
+    const file = attachments.length === 1 ? attachments[0]?.preview : undefined;
+    if (file?.kind === 'text') {
+      const preview = await fetchPreview(client, file).catch(() => undefined);
+      if (preview?.kind === 'text') details.payout = readPayslipAmount(preview.text);
+    }
+  }
+  return details;
+}
 
 export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   barsLoggedIn: boolean;
@@ -49,6 +83,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   const active = React.useRef<'manual' | 'bars' | undefined>(undefined);
   const busy = React.useRef(false);
   const generation = React.useRef(0);
+  const background = React.useRef<Promise<MailRowDetails | undefined> | undefined>(undefined);
   const previousAttempt = React.useRef<string | undefined>(undefined);
 
   const closeSession = React.useCallback(async () => {
@@ -58,6 +93,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     setState({...empty, busy: true});
     let confirmed = true;
     try {
+      await background.current?.catch(() => undefined);
       if (transport) confirmed = await transport.close();
     } catch {
       confirmed = false;
@@ -126,60 +162,117 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     void signIn(credentials, true);
   }, [barsLoggedIn, closeSession, legacy, signIn, state.busy]);
 
-  const selectFolder = async (id?: string) => {
-    if (!transport || !active.current || busy.current) return;
+  const runForeground = async <T,>(task: (client: Transport, request: number) => Promise<T>): Promise<T> => {
+    if (!transport || !active.current || busy.current) throw new Error('Mail session unavailable');
     const request = generation.current;
     busy.current = true;
+    try {
+      await background.current?.catch(() => undefined);
+      if (request !== generation.current) throw new Error('Mail session closed');
+      const result = await task(transport, request);
+      if (request !== generation.current) throw new Error('Mail session closed');
+      return result;
+    } finally {
+      if (request === generation.current) busy.current = false;
+    }
+  };
+
+  const loadPage = async (path: string, folderId?: string) => {
+    if (!transport || !active.current || busy.current) return;
+    const request = generation.current;
     setState(current => ({...current, busy: true, error: undefined}));
     try {
-      const path = id ? '/owa/?ae=Folder&t=IPF.Note&id=' + encodeURIComponent(id) : inboxPath;
-      const {messages} = parseInbox(await transport.get(path));
-      if (request === generation.current) setState(current => ({...current, folderId: id, messages, busy: false}));
+      const listing = await runForeground(async client => parseInbox(await client.get(path), path));
+      if (request === generation.current) setState(current => ({...current, ...listing, folderId, busy: false,
+        pagination: listing.pagination, unreadForm: listing.unreadForm,
+        folders: listing.folders.length ? listing.folders : current.folders}));
     } catch {
       if (request === generation.current) {
         setState(current => ({...current, busy: false, error: 'Не удалось обновить письма.'}));
       }
-    } finally {
-      if (request === generation.current) busy.current = false;
     }
   };
 
-  const read = async (id: string) => {
-    if (!transport || !active.current || busy.current) throw new Error('Mail session unavailable');
-    const request = generation.current;
-    busy.current = true;
-    try {
-      const message = parseMessage(await transport.get('/owa/?ae=Item&t=IPM.Note&a=Read&id=' + encodeURIComponent(id)));
-      if (request !== generation.current) throw new Error('Mail session closed');
-      setState(current => ({...current, messages: current.messages.map(row =>
-        row.id === id ? {...row, unread: false} : row)}));
-      return message;
-    } finally {
-      if (request === generation.current) busy.current = false;
-    }
+  const selectFolder = async (id?: string) => {
+    const folder = state.folders.find(row => row.id === id);
+    if (id && !folder?.path) return;
+    await loadPage(folder?.path ?? inboxPath, folder && !isInboxFolder(folder.name) ? folder.id : undefined);
   };
 
-  const previewAttachment = async (attachment: AttachmentRequest) => {
-    if (!transport || !active.current || busy.current) throw new Error('Mail session unavailable');
-    const request = generation.current;
-    busy.current = true;
-    try {
-      const preview = typeof attachment === 'number'
-        ? await transport.previewPdfPage(attachment)
-        : await transport.previewAttachment(attachment.path, attachment.kind);
-      if (request !== generation.current) throw new Error('Mail session closed');
-      return preview;
-    } finally {
-      if (request === generation.current) busy.current = false;
+  const {pagination} = state;
+  const selectPage = async (page: number) => {
+    if (pagination?.pages.includes(page) && page !== pagination.page) {
+      await loadPage(mailPagePath(pagination.path, page), state.folderId);
     }
   };
+  const refresh = () => loadPage(pagination ? mailPagePath(pagination.path, pagination.page) : inboxPath, state.folderId);
+
+  const setUnread = (id: string, unread: boolean) => setState(current => ({...current,
+    messages: current.messages.map(row => row.id === id ? {...row, unread} : row)}));
+
+  const read = (id: string) => runForeground(async (client, request) => {
+    const message = parseMessage(await client.get(messagePath(id)));
+    if (request !== generation.current) throw new Error('Mail session closed');
+    setUnread(id, false);
+    return message;
+  });
+
+  const canMarkUnread = !!(state.unreadForm && pagination && transport?.markUnread);
+  const restoreUnread = async (client: Transport, id: string, request: number) => {
+    if (!state.unreadForm || !pagination || request !== generation.current) throw new Error('Invalid mail listing');
+    const path = mailPagePath(pagination.path, pagination.page);
+    const form = new URLSearchParams({...state.unreadForm, hidcmdpst: 'markunread', chkmsg: id});
+    const listing = parseInbox(await client.markUnread(path, form.toString()), path);
+    if (request !== generation.current) throw new Error('Mail session closed');
+    if (!listing.messages.some(row => row.id === id && row.unread)) throw new Error('Unread flag not confirmed');
+    setState(current => ({...current, ...listing, folders: listing.folders.length ? listing.folders : current.folders}));
+  };
+
+  const markUnread = (id: string) => runForeground((client, request) => restoreUnread(client, id, request));
+  const inspectRow = (row: MailSummary) => runForeground(async (client, request) => {
+    if (row.unread && !canMarkUnread) throw new Error('Unread action unavailable');
+    const html = await client.get(messagePath(row.id));
+    if (row.unread) {
+      try {
+        await restoreUnread(client, row.id, request);
+      } catch (error) {
+        if (request === generation.current) setUnread(row.id, false);
+        throw Object.assign(new Error('Could not restore unread flag'), {code: 'MAIL_UNREAD', cause: error});
+      }
+    }
+    if (request !== generation.current) throw new Error('Mail session closed');
+    return getRowDetails(client, row, parseMessage(html));
+  });
+
+  const enrichRow = React.useCallback(async (row: MailSummary) => {
+    if (!transport || !active.current || busy.current || background.current || row.unread) return undefined;
+    const client = transport;
+    const request = generation.current;
+    const work = (async () => {
+      const message = parseMessage(await client.get(messagePath(row.id)));
+      if (request !== generation.current || busy.current) return undefined;
+      return getRowDetails(client, row, message);
+    })();
+    background.current = work;
+    try {
+      const details = await work;
+      return request === generation.current ? details : undefined;
+    } finally {
+      if (background.current === work) background.current = undefined;
+    }
+  }, []);
+
+  const previewAttachment = (attachment: AttachmentRequest) => runForeground(client => {
+    if (typeof attachment === 'number') return client.previewPdfPage(attachment);
+    return fetchPreview(client, attachment);
+  });
 
   const releaseAttachment = React.useCallback(() => {
     void transport?.releaseAttachment?.().catch(() => {});
   }, []);
 
-  return <context.Provider value={{...state, barsLoggedIn, signIn, signOut, read, selectFolder,
-    previewAttachment, releaseAttachment, refresh: () => selectFolder(state.folderId)}}>{children}</context.Provider>;
+  return <context.Provider value={{...state, barsLoggedIn, canMarkUnread, signIn, signOut, read, markUnread,
+    enrichRow, inspectRow, selectFolder, selectPage, previewAttachment, releaseAttachment, refresh}}>{children}</context.Provider>;
 };
 
 export const useMailSession = () => {

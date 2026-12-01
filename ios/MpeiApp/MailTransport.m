@@ -127,7 +127,8 @@ didFinishDownloadingToURL:(NSURL *)location
   // Downloads use a completion handler to consume the temporary file.
 }
 
-- (NSDictionary *)attachmentAt:(NSURL *)location response:(NSURLResponse *)response kind:(NSString *)kind
+- (NSDictionary *)attachmentAt:(NSURL *)location response:(NSURLResponse *)response
+                            kind:(NSString *)kind encoding:(NSString *)hint
 {
   NSString *mime = response.MIMEType.lowercaseString;
   BOOL isPdf = [kind isEqualToString:@"pdf"];
@@ -138,12 +139,22 @@ didFinishDownloadingToURL:(NSURL *)location
   if (mime.length && !matchesKind && ![mime isEqualToString:@"application/octet-stream"]) return nil;
 
   if (isText) {
+    NSData *data = [NSData dataWithContentsOfURL:location];
+    if (!data) return nil;
+    NSStringEncoding windows1251 = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingWindowsCyrillic);
     NSStringEncoding encoding = NSUTF8StringEncoding;
-    if (response.textEncodingName.length) {
+    BOOL hasBOM = data.length >= 3 && memcmp(data.bytes, "\xef\xbb\xbf", 3) == 0;
+    BOOL explicitEncoding = hasBOM || [hint isEqualToString:@"windows-1251"];
+    if (!hasBOM && [hint isEqualToString:@"windows-1251"]) encoding = windows1251;
+    else if (!hasBOM && response.textEncodingName.length) {
       CFStringEncoding charset = CFStringConvertIANACharSetNameToEncoding((__bridge CFStringRef)response.textEncodingName);
-      if (charset != kCFStringEncodingInvalidId) encoding = CFStringConvertEncodingToNSStringEncoding(charset);
+      if (charset != kCFStringEncodingInvalidId) {
+        encoding = CFStringConvertEncodingToNSStringEncoding(charset);
+        explicitEncoding = YES;
+      }
     }
-    NSString *text = [[NSString alloc] initWithContentsOfURL:location encoding:encoding error:NULL];
+    NSString *text = [[NSString alloc] initWithData:data encoding:encoding];
+    if (!text && !explicitEncoding) text = [[NSString alloc] initWithData:data encoding:windows1251];
     const unichar zero = 0;
     if (!text || [text rangeOfString:[NSString stringWithCharacters:&zero length:1]].location != NSNotFound) return nil;
     if ([text hasPrefix:@"\uFEFF"]) text = [text substringFromIndex:1];
@@ -185,7 +196,7 @@ didFinishDownloadingToURL:(NSURL *)location
   return preview;
 }
 
-RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind
+RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind encoding:(NSString *)encoding
                   resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
   if (!self.session || ![path hasPrefix:@"/owa/attachment.ashx?"] || path.length > 8192 ||
@@ -193,11 +204,12 @@ RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind
     reject(@"MAIL_REQUEST", @"Invalid attachment request", nil);
     return;
   }
-  NSURLRequest *request = [self requestForPath:path];
+  NSMutableURLRequest *request = [[self requestForPath:path] mutableCopy];
   if (!request) {
     reject(@"MAIL_REQUEST", @"Invalid attachment request", nil);
     return;
   }
+  [request setValue:[MailOrigin stringByAppendingString:@"/owa/"] forHTTPHeaderField:@"Referer"];
 
   [self clearPreview];
   NSUInteger generation = self.attachmentGeneration;
@@ -222,7 +234,7 @@ RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind
           reject(@"MAIL_NETWORK", @"Attachment unavailable", nil);
           return;
         }
-        NSDictionary *preview = [self attachmentAt:location response:response kind:kind];
+        NSDictionary *preview = [self attachmentAt:location response:response kind:kind encoding:encoding];
         if (preview) resolve(preview);
         else reject(@"MAIL_RESPONSE", @"Invalid attachment", nil);
       });
@@ -284,6 +296,39 @@ RCT_EXPORT_METHOD(get:(NSString *)path resolver:(RCTPromiseResolveBlock)resolve 
     return;
   }
   [self read:path resolve:resolve reject:reject];
+}
+
+RCT_EXPORT_METHOD(markUnread:(NSString *)path form:(NSString *)form
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  NSURLSession *session = self.session;
+  NSMutableURLRequest *request = [[self requestForPath:path] mutableCopy];
+  if (!session || !request || ![path hasPrefix:@"/owa/?ae=Folder&"]) {
+    reject(@"MAIL_REQUEST", @"Invalid mail request", nil);
+    return;
+  }
+  request.HTTPMethod = @"POST";
+  request.HTTPBody = [form dataUsingEncoding:NSUTF8StringEncoding];
+  [request setValue:@"application/x-www-form-urlencoded; charset=UTF-8" forHTTPHeaderField:@"Content-Type"];
+  [request setValue:MailOrigin forHTTPHeaderField:@"Origin"];
+  [request setValue:request.URL.absoluteString forHTTPHeaderField:@"Referer"];
+  [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    dispatch_async(self.methodQueue, ^{
+      if (self.session != session || error || ![response isKindOfClass:NSHTTPURLResponse.class]) {
+        reject(@"MAIL_NETWORK", @"Mail server unavailable", nil);
+        return;
+      }
+      NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+      if ([[self redirectTarget:http].path isEqualToString:@"/owa/"]) {
+        [self read:path resolve:resolve reject:reject];
+        return;
+      }
+      NSString *html = http.statusCode == 200 && data.length <= 2 * 1024 * 1024
+        ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+      if (html) resolve(html);
+      else reject(@"MAIL_RESPONSE", @"Invalid mail response", nil);
+    });
+  }] resume];
 }
 
 RCT_EXPORT_METHOD(close:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
