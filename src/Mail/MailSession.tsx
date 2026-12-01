@@ -231,13 +231,17 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   const markUnread = (id: string) => runForeground((client, request) => restoreUnread(client, id, request));
   const inspectRow = (row: MailSummary) => runForeground(async (client, request) => {
     if (row.unread && !canMarkUnread) throw new Error('Unread action unavailable');
-    const html = await client.get(messagePath(row.id));
-    if (row.unread) {
-      try {
-        await restoreUnread(client, row.id, request);
-      } catch (error) {
-        if (request === generation.current) setUnread(row.id, false);
-        throw Object.assign(new Error('Could not restore unread flag'), {code: 'MAIL_UNREAD', cause: error});
+    let html: string | undefined;
+    try {
+      html = await client.get(messagePath(row.id));
+    } finally {
+      if (row.unread && request === generation.current) {
+        try {
+          await restoreUnread(client, row.id, request);
+        } catch (error) {
+          if (html !== undefined && request === generation.current) setUnread(row.id, false);
+          throw Object.assign(new Error('Could not restore unread flag'), {code: 'MAIL_UNREAD', cause: error});
+        }
       }
     }
     if (request !== generation.current) throw new Error('Mail session closed');

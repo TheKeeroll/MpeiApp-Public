@@ -9,9 +9,10 @@ const AnimatedActionButton: React.FC<{
   icon: React.ComponentProps<typeof Icon>['name'];
   disabled?: boolean;
   visible?: boolean;
+  foregroundColor?: string;
   style?: StyleProp<ViewStyle>;
   onPress: () => void;
-}> = ({title, icon, disabled = false, visible = true, style, onPress}) => {
+}> = ({title, icon, disabled = false, visible = true, foregroundColor = '#102014', style, onPress}) => {
   const {colors} = useTheme<CustomTheme>();
   const shine = React.useRef(new Animated.Value(0)).current;
   const [reduceMotion, setReduceMotion] = React.useState(true);
@@ -35,7 +36,7 @@ const AnimatedActionButton: React.FC<{
     animation.start();
     return () => animation.stop();
   }, [active, disabled, reduceMotion, shine, visible]);
-  const foreground = disabled ? withOpacity(colors.text, 45) : '#102014';
+  const foreground = disabled ? withOpacity(colors.text, 45) : foregroundColor;
   return <TouchableOpacity accessibilityRole="button" accessibilityLabel={title}
     accessibilityState={{disabled}} disabled={disabled} onPress={onPress} activeOpacity={0.8}
     style={[styles.button, {

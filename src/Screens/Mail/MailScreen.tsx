@@ -1,325 +1,363 @@
 import React from 'react';
-import {BackHandler, FlatList, Image, Linking, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, BackHandler, Image, Linking, Platform, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useIsFocused, type NavigationProp, type ParamListBase} from '@react-navigation/native';
-import {Button, TextInput, useTheme} from 'react-native-paper';
+import {TextInput, useTheme} from 'react-native-paper';
 import {useSelector} from 'react-redux';
 import {WebView} from 'react-native-webview';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import Clipboard from '@react-native-clipboard/clipboard';
-import MaterialDesignIcon from '@react-native-vector-icons/material-design-icons/static';
 import type {RootState} from '../../API/Redux/Store';
 import BARSAPI from '../../Common/Globals';
 import {URLS} from '../../Common/Constants';
 import InlineBannerAd from '../../Ads/InlineBannerAd';
-import StickyBannerSlot from '../../Ads/StickyBannerSlot';
-import {YANDEX_INLINE_AD_PLACEMENTS, YANDEX_STICKY_AD_PLACEMENTS} from '../../Ads/AdPlacements';
-import {useMailSession, type MailPreview} from '../../Mail/MailSession';
-import type {MailMessage} from '../../Mail/OwaReader';
+import {YANDEX_INLINE_AD_PLACEMENTS} from '../../Ads/AdPlacements';
+import {useMailSession, type MailPreview, type MailRowDetails} from '../../Mail/MailSession';
+import type {MailMessage, MailSummary} from '../../Mail/OwaReader';
+import {isPayslipSender, readPayslipAmount} from '../../Mail/PayslipMail';
 import {isPrometheusSender, readPrometheusCredentials} from '../../Mail/PrometheusMail';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
 import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
-
-const useConfirmedLegacyMail = () => {
-  const mail = useSelector((state: RootState) => state.Mail);
-  return (mail.status === 'LOADED' || BARSAPI.TestMode) && mail.data?.mode === 'legacy' ? mail.data : undefined;
-};
+import MailInbox, {PrometheusActions, type CredentialField} from './MailInbox';
+import {accentForeground, fileIcon, MailButton, MailIcon} from './MailControls';
 
 type OpenAttachment = {name: string; content: MailPreview; page: number};
-type OpenMessage = MailMessage & {fromPrometheus: boolean};
+type OpenMessage = {row: MailSummary; detail: MailMessage; prometheus?: MailRowDetails['prometheus']};
 
-export default function MailScreen({navigation}: {navigation: NavigationProp<ParamListBase>}) {
+function MailEntry({navigation, focused, error, openWebMail}: {
+  navigation: NavigationProp<ParamListBase>;
+  focused: boolean;
+  error: string;
+  openWebMail: (legacy?: boolean) => void;
+}) {
   const {colors} = useTheme<CustomTheme>();
-  const controlTheme = {colors: {
-    primary: colors.text,
-    onPrimary: colors.background,
-    onSurface: colors.text,
-    onSurfaceVariant: withOpacity(colors.text, 80),
-    outline: withOpacity(colors.text, 48),
-  }};
-  const inputColors = {theme: controlTheme, textColor: colors.text, activeOutlineColor: colors.textUnderline};
-  const focused = useIsFocused();
   const session = useMailSession();
-  const legacy = useConfirmedLegacyMail();
+  const mail = useSelector((state: RootState) => state.Mail);
+  const legacy = session.barsLoggedIn && (mail.status === 'LOADED' || BARSAPI.TestMode) && mail.data?.mode === 'legacy'
+    ? mail.data : undefined;
   const [expanded, setExpanded] = React.useState(false);
   const [login, setLogin] = React.useState('');
   const [password, setPassword] = React.useState('');
+  const inputTheme = {
+    roundness: 12,
+    colors: {primary: colors.textUnderline, background: colors.surface, onSurface: colors.text,
+      onSurfaceVariant: withOpacity(colors.text, 80), outline: withOpacity(colors.text, 42)},
+  };
+  const submit = () => {
+    void session.signIn({login, password});
+    setPassword('');
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={[styles.card, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 18)}]}>
+        <View style={styles.entryHeading}>
+          <View style={[styles.entryIcon, {backgroundColor: withOpacity(colors.textUnderline, 15)}]}>
+            <MailIcon name="email-outline" size={30} color={colors.textUnderline}/>
+          </View>
+          <Text style={[styles.heading, {color: colors.text}]}>Почта ОСЭП МЭИ</Text>
+        </View>
+        {legacy ? <>
+          <Text style={[styles.body, {color: colors.text}]}>Непрочитанных писем: {legacy.unreadCount}</Text>
+          <Text style={[styles.body, {color: colors.text}]}>
+            Ваш ящик ОСЭП МЭИ старого образца и поэтому полноценная работа с ним в приложении в настоящий момент не поддерживается
+          </Text>
+          <AnimatedActionButton title="Открыть веб-почту" icon="open-in-new" visible={focused} style={styles.mainAction}
+            foregroundColor={accentForeground(colors.accent)} onPress={() => openWebMail(true)}/>
+        </> : session.barsLoggedIn ? (
+          <MailButton label="Использовать данные аккаунта БАРС" icon="account-sync-outline" disabled={session.busy}
+            onPress={() => void session.signIn(BARSAPI.GetCreds(), true)}/>
+        ) : <>
+          <Text style={[styles.body, {color: colors.text}]}>Войдите в БАРС, чтобы использовать те же данные для почты.</Text>
+          <MailButton label="Перейти ко входу в БАРС" icon="login" onPress={() => navigation.navigate('loginMain')}/>
+        </>}
+        <View style={[styles.divider, {backgroundColor: withOpacity(colors.text, 16)}]}/>
+        <MailButton label="Ввести логин и пароль вручную" icon="account-key-outline" quiet
+          endIcon={expanded ? 'chevron-up' : 'chevron-down'} expanded={expanded} onPress={() => setExpanded(value => !value)}/>
+        {expanded && <>
+          <TextInput theme={inputTheme} textColor={colors.text} label="Логин" value={login} onChangeText={setLogin} mode="outlined"
+            autoCapitalize="none" autoCorrect={false} autoComplete="username" editable={!session.busy}/>
+          <TextInput theme={inputTheme} textColor={colors.text} label="Пароль" value={password} onChangeText={setPassword} mode="outlined"
+            secureTextEntry autoComplete="current-password" editable={!session.busy}/>
+          <AnimatedActionButton title={session.busy ? 'Вход…' : 'Войти'} icon="login" visible={focused} style={styles.mainAction}
+            foregroundColor={accentForeground(colors.accent)} disabled={!login.trim() || !password || session.busy} onPress={submit}/>
+        </>}
+        {session.busy && !expanded && <ActivityIndicator accessibilityLabel="Загрузка почты" color={colors.textUnderline}/>}
+        {!!error && <Text accessibilityRole="alert" style={{color: colors.text}}>{error}</Text>}
+      </View>
+      {!legacy && <MailButton label="Открыть веб-почту" icon="open-in-new" quiet onPress={() => openWebMail()}/>}
+      {focused && <InlineBannerAd placement={legacy ? YANDEX_INLINE_AD_PLACEMENTS.mailLegacy : YANDEX_INLINE_AD_PLACEMENTS.mailEntry}/>}
+    </ScrollView>
+  );
+}
+
+export default function MailScreen({navigation}: {navigation: NavigationProp<ParamListBase>}) {
+  const {colors} = useTheme<CustomTheme>();
+  const focused = useIsFocused();
+  const session = useMailSession();
   const [message, setMessage] = React.useState<OpenMessage>();
   const [attachment, setAttachment] = React.useState<OpenAttachment>();
-  const [copied, setCopied] = React.useState<'login' | 'password'>();
   const [opening, setOpening] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [feedback, setFeedback] = React.useState('');
+  const [details, setDetails] = React.useState(() => new Map<string, MailRowDetails>());
 
-  const openWebMail = (legacyMailbox = false) => {
-    const url = legacyMailbox ? URLS.MAIL_LEGACY + '/owa/?ae=Folder&t=IPF.Note' : URLS.MAIL_MODERN + '/owa/#path=/mail';
-    setError('');
-    void Linking.openURL(url).catch(() => setError('Не удалось открыть веб-почту.'));
-  };
-  const openMessage = async (id: string) => {
-    if (opening) return;
-    setOpening(true);
-    setError('');
-    setCopied(undefined);
-    try {
-      const summary = session.messages.find(row => row.id === id);
-      const detail = await session.read(id);
-      setMessage({
-        ...detail,
-        fromPrometheus: isPrometheusSender(detail.sender) || isPrometheusSender(summary?.sender),
-      });
-    } catch {
-      setError('Не удалось открыть письмо.');
-    } finally {
-      setOpening(false);
-    }
-  };
-  const openAttachment = async (name: string, request: Parameters<typeof session.previewAttachment>[0], page = 0) => {
-    if (opening) return;
-    setOpening(true);
-    setError('');
-    try {
-      setAttachment({name, content: await session.previewAttachment(request), page});
-    } catch (failure) {
-      const code = (failure as {code?: string} | null)?.code;
-      setError(code === 'MAIL_ATTACHMENT_SIZE'
-        ? 'Файл слишком большой для просмотра в приложении.'
-        : 'Не удалось открыть вложение.');
-    } finally {
-      setOpening(false);
-    }
-  };
+  const rememberDetails = React.useCallback((id: string, value: MailRowDetails) => {
+    setDetails(current => {
+      const updated = new Map(current);
+      updated.delete(id);
+      updated.set(id, value);
+      const oldest = updated.keys().next().value;
+      if (updated.size > 120 && oldest !== undefined) updated.delete(oldest);
+      return updated;
+    });
+  }, []);
+
   const {releaseAttachment} = session;
   const closeAttachment = React.useCallback(() => {
     releaseAttachment();
     setAttachment(undefined);
     setError('');
   }, [releaseAttachment]);
+  const closeMessage = React.useCallback(() => {
+    setMessage(undefined);
+    setError('');
+    setFeedback('');
+  }, []);
+
   React.useEffect(() => releaseAttachment, [releaseAttachment]);
   React.useEffect(() => {
     if (!focused || (!message && !attachment)) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (opening) return true;
-      if (attachment) closeAttachment();
-      else {
-        setMessage(undefined);
-        setError('');
+      if (!opening) {
+        if (attachment) closeAttachment();
+        else closeMessage();
       }
       return true;
     });
     return () => back.remove();
-  }, [focused, message, attachment, opening, closeAttachment]);
-
-  const logout = () => {
-    closeAttachment();
-    setMessage(undefined);
-    void session.signOut();
-  };
+  }, [focused, message, attachment, opening, closeAttachment, closeMessage]);
   React.useEffect(() => {
     setMessage(undefined);
     setAttachment(undefined);
+    setDetails(new Map());
     setError('');
+    setFeedback('');
   }, [session.login]);
+  React.useEffect(() => {
+    if (!feedback) return;
+    const timeout = setTimeout(() => setFeedback(''), 3500);
+    return () => clearTimeout(timeout);
+  }, [feedback]);
+
+  const openLink = (url: string, failure: string) => {
+    setError('');
+    void Linking.openURL(url).catch(() => setError(failure));
+  };
+  const openWebMail = (legacy = false) => openLink(legacy ? URLS.MAIL_LEGACY + '/owa/?ae=Folder&t=IPF.Note'
+    : URLS.MAIL_MODERN + '/owa/#path=/mail', 'Не удалось открыть веб-почту.');
+  const openPrometheus = () => openLink(URLS.PROMETHEUS_STUDENT, 'Не удалось открыть «Прометей».');
+
+  const openMessage = async (row: MailSummary) => {
+    if (opening || session.busy) return;
+    setOpening(true);
+    setError('');
+    setFeedback('');
+    try {
+      const detail = await session.read(row.id);
+      const prometheus = isPrometheusSender(detail.sender) || isPrometheusSender(row.sender)
+        ? readPrometheusCredentials(detail.text) : undefined;
+      setMessage({row, detail, prometheus});
+      if (!isPayslipSender(row.sender, row.subject)) rememberDetails(row.id, {attachments: detail.attachments, prometheus});
+    } catch {
+      setError('Не удалось открыть письмо.');
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const copyValue = (field: CredentialField, value?: string) => {
+    if (!value) {
+      setError(field === 'login' ? 'В письме не указан логин.' : 'В письме не указан пароль.');
+      return;
+    }
+    Clipboard.setString(value);
+    setFeedback(field === 'login' ? 'Логин скопирован.' : 'Пароль скопирован.');
+  };
+
+  const inspect = async (row: MailSummary, field?: CredentialField) => {
+    if (opening || session.busy) return;
+    setError('');
+    const cached = details.get(row.id);
+    if (cached) {
+      if (field) copyValue(field, cached.prometheus?.[field]);
+      return;
+    }
+    setOpening(true);
+    try {
+      const result = await session.inspectRow(row);
+      rememberDetails(row.id, result);
+      if (field) copyValue(field, result.prometheus?.[field]);
+    } catch (failure) {
+      setError((failure as {code?: string})?.code === 'MAIL_UNREAD' ? 'Не удалось сохранить статус «Непрочитанное».'
+        : 'Не удалось загрузить данные письма.');
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const openAttachment = async (name: string, request: Parameters<typeof session.previewAttachment>[0], page = 0) => {
+    if (opening) return;
+    setOpening(true);
+    setError('');
+    try {
+      const content = await session.previewAttachment(request);
+      setAttachment({name, content, page});
+      if (message && content.kind === 'text' && isPayslipSender(message.row.sender, message.row.subject)) {
+        rememberDetails(message.row.id, {attachments: message.detail.attachments, payout: readPayslipAmount(content.text)});
+      }
+    } catch (failure) {
+      setError((failure as {code?: string})?.code === 'MAIL_ATTACHMENT_SIZE'
+        ? 'Файл слишком большой для просмотра в приложении.'
+        : 'Не удалось открыть вложение.');
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const markUnread = async () => {
+    if (!message || opening) return;
+    setOpening(true);
+    setError('');
+    try {
+      await session.markUnread(message.row.id);
+      closeMessage();
+    } catch {
+      setError('Не удалось пометить письмо непрочитанным.');
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const notice = error || session.error;
-  const legacyMailbox = session.barsLoggedIn && legacy;
-  const prometheus = message?.fromPrometheus ? readPrometheusCredentials(message.text) : undefined;
-  const copyPrometheusField = (field: 'login' | 'password') => {
-    const value = prometheus?.[field];
-    if (!value) return;
-    Clipboard.setString(value);
-    setCopied(field);
-  };
-  const openPrometheus = () => {
-    setError('');
-    void Linking.openURL(URLS.PROMETHEUS_STUDENT).catch(() => setError('Не удалось открыть «Прометей».'));
-  };
-
+  const mainInbox = !attachment && !message;
+  const detail = message?.detail;
+  const preview = attachment?.content;
   return (
     <SafeAreaView edges={['left', 'right']} style={[styles.screen, {backgroundColor: colors.background}]}>
       <NavigationHeader navigation={navigation} title="Почта"/>
-      {session.login ? (
-        <>
-          <View style={styles.account}>
-            <Text style={[styles.accountName, {color: colors.text}]}>{session.login}</Text>
-            <Button theme={controlTheme} onPress={logout}>Выйти из почты</Button>
+      {session.login ? <>
+        {(opening || notice) && (
+          <View style={[styles.status, {backgroundColor: colors.surface}]}>
+            {opening && <ActivityIndicator accessibilityLabel="Загрузка" color={colors.textUnderline}/>}
+            {!!notice && <Text accessibilityLiveRegion="polite" accessibilityRole="alert"
+              style={[styles.statusText, {color: colors.text}]}>{notice}</Text>}
           </View>
-          {notice ? <Text accessibilityRole="alert" style={[styles.notice, {color: colors.error}]}>{notice}</Text> : null}
-          {attachment ? (
-            <>
-              <Button theme={controlTheme} disabled={opening} onPress={closeAttachment}>К письму</Button>
-              <Text numberOfLines={2} style={[styles.notice, {color: colors.text}]}>{attachment.name}</Text>
-              {attachment.content.kind === 'pdf' ? (
-                <WebView
-                  source={{uri: attachment.content.uri}}
-                  originWhitelist={['*']}
-                  onShouldStartLoadWithRequest={({url}) =>
-                    attachment.content.kind === 'pdf' && url === attachment.content.uri}
-                  allowingReadAccessToURL={attachment.content.uri}
-                  javaScriptEnabled={false}
-                  sharedCookiesEnabled={false}
-                  dataDetectorTypes="none"
-                  incognito
-                  onError={() => setError('Не удалось открыть PDF.')}/>
-              ) : (
-                <ScrollView contentContainerStyle={styles.content}>
-                  {attachment.content.kind === 'text'
-                    ? <Text selectable style={{color: colors.text}}>{attachment.content.text}</Text>
-                    : <Image source={{uri: attachment.content.uri}} accessibilityLabel={attachment.name}
-                        resizeMode="contain"
-                        style={{width: '100%', aspectRatio: attachment.content.width / attachment.content.height}}
-                        onError={() => setError('Не удалось показать изображение.')}/>}
+        )}
+        <View style={mainInbox ? styles.screen : styles.hidden}>
+          <MailInbox active={focused && mainInbox} opening={opening} details={details} rememberDetails={rememberDetails}
+            openMessage={row => void openMessage(row)} inspect={row => void inspect(row)} copy={(row, field) => void inspect(row, field)}
+            openPrometheus={openPrometheus} logout={() => void session.signOut()}/>
+        </View>
+        {attachment && preview ? <>
+          <View style={styles.previewHeader}>
+            <MailButton label="К письму" icon="arrow-left" quiet disabled={opening} onPress={closeAttachment}/>
+            <MailIcon name={fileIcon(attachment.name)} color={colors.textUnderline}/>
+            <Text numberOfLines={2} style={[styles.previewTitle, {color: colors.text}]}>{attachment.name}</Text>
+          </View>
+          {preview.kind === 'pdf' ? (
+            <WebView source={{uri: preview.uri}} originWhitelist={['*']}
+              onShouldStartLoadWithRequest={({url}) => url === preview.uri} allowingReadAccessToURL={preview.uri}
+              javaScriptEnabled={false} sharedCookiesEnabled={false} dataDetectorTypes="none" incognito
+              onError={() => setError('Не удалось открыть PDF.')}/>
+          ) : (
+            <ScrollView contentContainerStyle={styles.content} testID="mail-attachment-preview">
+              {preview.kind === 'text' ? (
+                <ScrollView horizontal contentContainerStyle={[styles.textFile, {backgroundColor: colors.surface}]}>
+                  <Text selectable style={[styles.monospace, {color: colors.text}]}>{preview.text}</Text>
                 </ScrollView>
+              ) : (
+                <Image source={{uri: preview.uri}} accessibilityLabel="Предпросмотр вложения" resizeMode="contain"
+                  style={{width: '100%', aspectRatio: preview.width / preview.height}}
+                  onError={() => setError('Не удалось показать изображение.')}/>
               )}
-              {attachment.content.kind === 'image' && (attachment.content.pageCount ?? 0) > 1 && (
-                <View style={styles.account}>
-                  <Button theme={controlTheme} disabled={opening || attachment.page === 0}
-                    onPress={() => void openAttachment(attachment.name, attachment.page - 1, attachment.page - 1)}>Назад</Button>
-                  <Text style={{color: colors.text}}>{attachment.page + 1} / {attachment.content.pageCount}</Text>
-                  <Button theme={controlTheme} disabled={opening || attachment.page + 1 === attachment.content.pageCount}
-                    onPress={() => void openAttachment(attachment.name, attachment.page + 1, attachment.page + 1)}>Далее</Button>
-                </View>
-              )}
-            </>
-          ) : message ? (
-            <ScrollView contentContainerStyle={styles.content}>
-              <Button theme={controlTheme} disabled={opening} onPress={() => {
-                setMessage(undefined);
-                setError('');
-              }}>К списку писем</Button>
-              <Text style={[styles.title, {color: colors.text}]}>{message.subject || 'Без темы'}</Text>
-              <Text style={{color: colors.text}}>{message.sender}</Text>
-              <Text selectable style={{color: colors.text}}>{message.text}</Text>
-              {prometheus && <View style={styles.prometheusActions}>
-                <View style={styles.prometheusCopyButtons}>
-                  <Button theme={controlTheme} mode="outlined" disabled={!prometheus.login}
-                    style={styles.prometheusCopy} contentStyle={styles.copyTarget} onPress={() => copyPrometheusField('login')}>
-                    Копировать логин
-                  </Button>
-                  <Button theme={controlTheme} mode="outlined" disabled={!prometheus.password}
-                    style={styles.prometheusCopy} contentStyle={styles.copyTarget} onPress={() => copyPrometheusField('password')}>
-                    Копировать пароль
-                  </Button>
-                </View>
-                {copied && <Text accessibilityLiveRegion="polite" style={{color: colors.text}}>
-                  {copied === 'login' ? 'Логин скопирован.' : 'Пароль скопирован.'}
-                </Text>}
-                <AnimatedActionButton visible={focused} title="Перейти в Прометей" icon="torch"
-                  style={styles.prometheusOpen} onPress={openPrometheus}/>
-              </View>}
-              {message.attachments.map(({name, preview}, index) => preview
-                ? <Button key={index} theme={controlTheme} mode="outlined" icon="paperclip" disabled={opening}
-                    onPress={() => void openAttachment(name, preview)}>{name}</Button>
-                : <Text key={index} style={{color: colors.text}}>{name}</Text>)}
-              {message.attachments.length ? <Button theme={controlTheme} onPress={() => openWebMail()}>Вложения в веб-почте</Button> : null}
-              {focused && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailMessage}/>}
             </ScrollView>
-          ) : (
-            <>
-              {session.folders.length > 0 && (
-                <ScrollView horizontal style={styles.folders} contentContainerStyle={styles.folderItems}>
-                  <Button theme={controlTheme} mode={!session.folderId ? 'contained' : 'text'}
-                    disabled={session.busy || opening} onPress={() => void session.selectFolder()}>
-                    Входящие
-                  </Button>
-                  {session.folders.filter(folder => !/^входящие$|^inbox$/i.test(folder.name)).map(folder => (
-                    <Button key={folder.id} theme={controlTheme} mode={session.folderId === folder.id ? 'contained' : 'text'}
-                      disabled={session.busy || opening} onPress={() => void session.selectFolder(folder.id)}>
-                      {folder.name}
-                    </Button>
-                  ))}
-                </ScrollView>
-              )}
-              <FlatList
-                data={session.messages}
-                keyExtractor={item => item.id}
-                refreshing={session.busy}
-                onRefresh={() => void session.refresh()}
-                ListEmptyComponent={<Text style={[styles.notice, {color: colors.text}]}>В этой папке нет писем</Text>}
-                renderItem={({item}) => {
-                  const fromPrometheus = isPrometheusSender(item.sender);
-                  const subject = item.subject || 'Без темы';
-                  const description = [item.unread && 'Непрочитанное письмо', item.sender, subject].filter(Boolean).join(' · ');
-                  return <Button theme={controlTheme} mode="text" disabled={opening || session.busy}
-                    accessibilityLabel={description} onPress={() => void openMessage(item.id)}
-                    icon={fromPrometheus ? ({size}) => <MaterialDesignIcon accessible={false}
-                      name="torch" size={size} color={colors.textUnderline}/> : undefined}
-                    style={fromPrometheus && [styles.prometheusRow, {backgroundColor: colors.surface, borderLeftColor: colors.textUnderline}]}
-                    contentStyle={fromPrometheus ? styles.prometheusRowContent : undefined}
-                    labelStyle={{color: colors.text, fontWeight: item.unread ? '700' : '400'}}>
-                    {item.sender ? item.sender + ' · ' : ''}{subject}
-                  </Button>;
-                }}
-              />
-              <StickyBannerSlot placement={YANDEX_STICKY_AD_PLACEMENTS.mailInbox}/>
-            </>
           )}
-        </>
-      ) : (
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.title, {color: colors.text}]}>Почта ОСЭП МЭИ</Text>
-          {legacyMailbox ? (
-            <>
-              <Text style={{color: colors.text}}>Непрочитанных писем: {legacyMailbox.unreadCount}</Text>
-              <AnimatedActionButton title="Открыть веб-почту" icon="open-in-new" onPress={() => openWebMail(true)}/>
-              <Text style={{color: colors.text}}>
-                Ваш ящик ОСЭП МЭИ старого образца и поэтому полноценная работа с ним в приложении в настоящий момент не поддерживается
+          {preview.kind === 'image' && (preview.pageCount ?? 0) > 1 && (
+            <View style={styles.previewFooter}>
+              <MailButton label="Предыдущий лист" icon="chevron-left" quiet iconOnly disabled={opening || attachment.page === 0}
+                onPress={() => void openAttachment(attachment.name, attachment.page - 1, attachment.page - 1)}/>
+              <Text style={{color: colors.text}}>{attachment.page + 1} / {preview.pageCount}</Text>
+              <MailButton label="Следующий лист" icon="chevron-right" quiet iconOnly
+                disabled={opening || attachment.page + 1 === preview.pageCount}
+                onPress={() => void openAttachment(attachment.name, attachment.page + 1, attachment.page + 1)}/>
+            </View>
+          )}
+        </> : message && detail ? (
+          <ScrollView contentContainerStyle={styles.content}>
+            <View style={styles.detailActions}>
+              <MailButton label="К списку писем" icon="arrow-left" quiet disabled={opening} onPress={closeMessage}/>
+              {session.canMarkUnread && <MailButton label="Пометить непрочитанным" icon="email-mark-as-unread" quiet iconOnly
+                disabled={opening} onPress={() => void markUnread()}/>}
+            </View>
+            <View style={[styles.card, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 18)}]}>
+              <Text accessibilityRole="header" style={[styles.heading, {color: colors.text}]}>
+                {detail.subject || message.row.subject || 'Без темы'}
               </Text>
-              {focused && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailLegacy}/>}
-            </>
-          ) : (
-            <>
-              {session.barsLoggedIn ? (
-                <Button theme={controlTheme} mode="outlined" disabled={session.busy} onPress={() => void session.signIn(BARSAPI.GetCreds(), true)}>
-                  Использовать данные аккаунта БАРС
-                </Button>
-              ) : (
-                <>
-                  <Text style={{color: colors.text}}>Войдите в БАРС, чтобы использовать те же данные для почты.</Text>
-                  <Button theme={controlTheme} mode="outlined" onPress={() => navigation.navigate('loginMain')}>Перейти ко входу в БАРС</Button>
-                </>
-              )}
-            </>
-          )}
-          <Button theme={controlTheme} accessibilityState={{expanded}} onPress={() => setExpanded(value => !value)}>
-            Ввести логин и пароль вручную
-          </Button>
-          {expanded && (
-            <>
-              <TextInput {...inputColors} label="Логин" value={login} onChangeText={setLogin} autoCapitalize="none"
-                autoCorrect={false} autoComplete="username" editable={!session.busy} mode="outlined"/>
-              <TextInput {...inputColors} label="Пароль" value={password} onChangeText={setPassword} secureTextEntry
-                autoComplete="current-password" editable={!session.busy} mode="outlined"/>
-              {focused && <AnimatedActionButton title={session.busy ? 'Вход…' : 'Войти'} icon="login"
-                disabled={!login.trim() || !password || session.busy}
-                onPress={() => {
-                  void session.signIn({login, password});
-                  setPassword('');
-                }}/>}
-            </>
-          )}
-          {notice ? <Text accessibilityRole="alert" style={{color: colors.error}}>{notice}</Text> : null}
-          {!legacyMailbox && <Button theme={controlTheme} onPress={() => openWebMail()}>Открыть веб-почту</Button>}
-          {focused && !legacyMailbox && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailEntry}/>}
-        </ScrollView>
-      )}
+              <View style={styles.sender}>
+                <MailIcon name={message.prometheus ? 'torch' : 'account-circle-outline'} color={colors.textUnderline}/>
+                <Text style={[styles.senderName, {color: colors.text}]}>{detail.sender || message.row.sender}</Text>
+              </View>
+              {!!message.row.received && <Text style={{color: withOpacity(colors.text, 76)}}>{message.row.received}</Text>}
+              <View style={[styles.divider, {backgroundColor: withOpacity(colors.text, 16)}]}/>
+              <Text selectable style={[styles.body, {color: colors.text}]}>{detail.text}</Text>
+              {message.prometheus && <PrometheusActions credentials={message.prometheus}
+                copy={field => { setError(''); copyValue(field, message.prometheus?.[field]); }} open={openPrometheus} animate={focused}/>}
+            </View>
+            {detail.attachments.length > 0 && (
+              <View style={[styles.card, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 18)}]}>
+                <Text style={[styles.subheading, {color: colors.text}]}>Вложения</Text>
+                {detail.attachments.map(({name, preview: file}, index) => (
+                  <MailButton key={index} icon={fileIcon(name)} label={name} endIcon={file ? 'chevron-right' : 'open-in-new'}
+                    disabled={opening} onPress={() => file ? void openAttachment(name, file) : openWebMail()}/>
+                ))}
+                <MailButton label="Вложения в веб-почте" icon="open-in-new" quiet onPress={() => openWebMail()}/>
+              </View>
+            )}
+            {focused && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailMessage}/>}
+          </ScrollView>
+        ) : null}
+        {!!feedback && !notice && <View pointerEvents="none" style={[styles.feedback, {backgroundColor: colors.surface,
+          borderColor: withOpacity(colors.text, 30)}]}>
+          <Text accessibilityLiveRegion="polite" style={[styles.statusText, {color: colors.text}]}>{feedback}</Text>
+        </View>}
+      </> : <MailEntry navigation={navigation} focused={focused} error={notice || ''} openWebMail={openWebMail}/>}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {flex: 1},
-  content: {width: '90%', maxWidth: 650, alignSelf: 'center', paddingVertical: 24, gap: 12},
-  title: {fontSize: 22, fontWeight: '700'},
-  notice: {padding: 12},
-  account: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12},
-  accountName: {flexShrink: 1, fontWeight: '600'},
-  folders: {flexGrow: 0},
-  folderItems: {paddingHorizontal: 12, paddingBottom: 8, gap: 4},
-  prometheusActions: {gap: 8},
-  prometheusCopyButtons: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
-  prometheusCopy: {flexGrow: 1, flexBasis: 152},
-  copyTarget: {minHeight: 44},
-  prometheusOpen: {flex: 0, minHeight: 66},
-  prometheusRow: {marginHorizontal: 8, marginVertical: 2, borderLeftWidth: 3},
-  prometheusRowContent: {justifyContent: 'flex-start'},
+  hidden: {display: 'none'},
+  content: {width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 16, gap: 12},
+  card: {borderRadius: 22, borderWidth: 1, padding: 16, gap: 12},
+  entryHeading: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  entryIcon: {width: 50, height: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 17},
+  heading: {fontSize: 23, fontWeight: '700', flexShrink: 1},
+  subheading: {fontSize: 18, fontWeight: '700'},
+  body: {fontSize: 15, lineHeight: 22},
+  mainAction: {flex: 0},
+  divider: {height: StyleSheet.hairlineWidth},
+  status: {paddingVertical: 8, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8},
+  statusText: {flexShrink: 1, fontSize: 14},
+  feedback: {position: 'absolute', alignSelf: 'center', bottom: 16, maxWidth: '90%',
+    paddingVertical: 8, paddingHorizontal: 15, borderRadius: 16, borderWidth: 1, elevation: 3},
+  sender: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  senderName: {fontWeight: '600', flexShrink: 1, fontSize: 15},
+  detailActions: {flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap'},
+  previewHeader: {flexDirection: 'row', alignItems: 'center', gap: 7, padding: 8},
+  previewTitle: {fontWeight: '700', flex: 1},
+  previewFooter: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12},
+  textFile: {minWidth: '100%', borderRadius: 12, padding: 12},
+  monospace: {fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontSize: 13, lineHeight: 18},
 });

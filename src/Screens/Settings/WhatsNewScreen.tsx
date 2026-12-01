@@ -17,6 +17,10 @@ const WhatsNewScreen: React.FC<{navigation: any, route: any}> = (props) => {
             <NavigationHeader {...props} backable title={'Что нового ?'}/>
             <View style={[{ alignItems: 'center', justifyContent: 'center', flex: 1, backgroundColor: colors.background}]}>
                 <ScrollView style={{width: '90%'}} contentContainerStyle={{paddingBottom: Math.max(24, insets.bottom + 12)}}>
+                    <WhatsNewLogo title={'Университетская почта'} version={'2.7.0'}/>
+                    <WhatsNewChange title={'Появилась вкладка почты МЭИ с папками, страницами и просмотром PDF, изображений и текстовых вложений'}/>
+                    <WhatsNewChange title={'Из списка писем можно перейти в Прометей, скопировать данные для входа и посмотреть сумму расчётного листка'}/>
+
                     <WhatsNewLogo title={'Хотфиксы и расписания'} version={'2.6.1'}/>
                     <WhatsNewChange title={'Исправлен запуск приложения на iOS 27!'}/>
                     <WhatsNewChange title={'Улучшен поиск расписаний: корректные названия и более релевантные результаты'}/>

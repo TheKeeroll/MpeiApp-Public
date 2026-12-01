@@ -1,4 +1,5 @@
 #import <React/RCTBridgeModule.h>
+#import <CoreFoundation/CFStringEncodingExt.h>
 #import <ImageIO/ImageIO.h>
 #include <string.h>
 
