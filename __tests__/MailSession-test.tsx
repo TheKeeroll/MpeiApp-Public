@@ -86,5 +86,13 @@ describe('mail account selection', () => {
     expect(Object.fromEntries(new URLSearchParams(form))).toMatchObject({hidcmdpst: 'markunread', chkmsg: 'payslip'});
     expect(session.messages[0]?.unread).toBe(true);
     expect(transport.previewAttachment).toHaveBeenCalledWith('/owa/attachment.ashx?attach=1', 'text', 'windows-1251');
+
+    transport.get.mockRejectedValueOnce(new Error('Mail response lost'));
+    transport.markUnread.mockResolvedValueOnce(listing(2));
+    await ReactTestRenderer.act(async () => {
+      await expect(session.inspectRow(session.messages[0]!)).rejects.toThrow('Mail response lost');
+    });
+    expect(transport.markUnread).toHaveBeenCalledTimes(2);
+    expect(session.messages[0]?.unread).toBe(true);
   });
 });

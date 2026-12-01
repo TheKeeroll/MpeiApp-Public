@@ -7,6 +7,7 @@ let mockBarsLoggedIn = false;
 let mockMailLogin: string | undefined;
 const mockSignIn = jest.fn();
 const mockRead = jest.fn();
+const mockInspectRow = jest.fn();
 const mockPreviewAttachment = jest.fn();
 const mockReleaseAttachment = jest.fn();
 const mockCopy = jest.fn();
@@ -28,6 +29,7 @@ jest.mock('../src/Mail/MailSession', () => ({
     folders: [],
     messages: mockMessages,
     read: mockRead,
+    inspectRow: mockInspectRow,
     previewAttachment: mockPreviewAttachment,
     releaseAttachment: mockReleaseAttachment,
   }),
@@ -43,14 +45,14 @@ jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}
 jest.mock('react-native-paper', () => ({
   Button: 'PaperButton',
   TextInput: 'PaperInput',
-  useTheme: () => ({colors: {background: '#222222', text: '#ffffff'}}),
+  useTheme: () => ({colors: {background: '#222222', surface: '#444444', text: '#ffffff', textUnderline: '#BB86FC', accent: '#00FF00'}}),
 }));
 
 const MailScreen = require('../src/Screens/Mail/MailScreen').default;
 
 describe('mail entry', () => {
   let tree: ReactTestRenderer.ReactTestRenderer;
-  const button = (title: string) => tree.root.findByProps({children: title});
+  const button = (label: string) => tree.root.findAllByProps({accessibilityLabel: label}).find(node => typeof node.props.onPress === 'function')!;
 
   beforeEach(() => {
     mockMailLogin = undefined;
@@ -86,7 +88,7 @@ describe('mail entry', () => {
     await ReactTestRenderer.act(() => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
     button('Использовать данные аккаунта БАРС').props.onPress();
     expect(mockSignIn).toHaveBeenCalledWith({login: 'bars-fixture', password: 'test-only'}, true);
-    expect(tree.root.findAllByProps({children: 'Перейти ко входу в БАРС'})).toHaveLength(0);
+    expect(button('Перейти ко входу в БАРС')).toBeUndefined();
   });
 
   it('opens a preview only after pressing the attachment and releases it when closed', async () => {
@@ -98,13 +100,11 @@ describe('mail entry', () => {
     await ReactTestRenderer.act(() => {
       tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);
     });
-    const row = tree.root.findAllByType('PaperButton' as unknown as React.ElementType)
-      .find(node => Array.isArray(node.props.children) && node.props.children.includes('Тест вложений'));
-    await ReactTestRenderer.act(async () => row!.props.onPress());
+    await ReactTestRenderer.act(async () => button('Тест вложений').props.onPress());
     expect(mockPreviewAttachment).not.toHaveBeenCalled();
     await ReactTestRenderer.act(async () => button('report.txt').props.onPress());
     expect(mockPreviewAttachment).toHaveBeenCalledWith(preview);
-    expect(button('Текст вложения')).toBeDefined();
+    expect(tree.root.findByProps({children: 'Текст вложения'})).toBeDefined();
     await ReactTestRenderer.act(() => button('К письму').props.onPress());
     expect(mockReleaseAttachment).toHaveBeenCalledTimes(1);
     expect(button('report.txt')).toBeDefined();
@@ -120,20 +120,16 @@ describe('mail entry', () => {
     mockRead.mockResolvedValue({
       subject: 'Назначение экзамена', sender: '', text: 'Логин: FixtureUser\nПароль: FiX&!42', attachments: [],
     });
+    mockInspectRow.mockResolvedValue({attachments: [], prometheus: {login: 'FixtureUser', password: 'FiX&!42'}});
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     try {
       await ReactTestRenderer.act(async () => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
-      const buttons = tree.root.findAllByType('PaperButton' as unknown as React.ElementType);
-      const notice = buttons.find(row => row.props.children.includes('Назначение экзамена'));
-      const regular = buttons.find(row => Array.isArray(row.props.children) && row.props.children.includes('СДО Прометей'));
-      expect(notice?.props.icon({size: 20}).props.name).toBe('torch');
-      expect(notice?.props.labelStyle.fontWeight).toBe('700');
-      expect(notice?.props.accessibilityLabel).toBe('Непрочитанное письмо · СДО Прометей · Назначение экзамена');
-      expect(regular?.props.icon).toBeUndefined();
-      await ReactTestRenderer.act(async () => notice!.props.onPress());
-      expect(mockCopy).not.toHaveBeenCalled();
-      await ReactTestRenderer.act(() => button('Копировать логин').props.onPress());
-      await ReactTestRenderer.act(() => button('Копировать пароль').props.onPress());
+      const notice = button('Непрочитанное письмо · СДО Прометей · Назначение экзамена');
+      expect(notice.props.testID).toBe('mail-message-prometheus');
+      expect(button('Студент · СДО Прометей').props.testID).toBe('mail-message');
+      await ReactTestRenderer.act(async () => button('Копировать логин').props.onPress());
+      await ReactTestRenderer.act(async () => button('Копировать пароль').props.onPress());
+      expect(mockRead).not.toHaveBeenCalled();
       expect(mockCopy.mock.calls).toEqual([['FixtureUser'], ['FiX&!42']]);
       await ReactTestRenderer.act(() => tree.root.findByProps({title: 'Перейти в Прометей'}).props.onPress());
       expect(open).toHaveBeenCalledWith('https://dot.mpei.ac.ru/close/students/info.asp');
@@ -147,11 +143,9 @@ describe('mail entry', () => {
     mockMessages = [{id: 'prometheus', sender: 'СДО Прометей', subject: 'Уведомление', unread: false}];
     mockRead.mockResolvedValue({subject: 'Уведомление', sender: 'СДО Прометей', text: 'Напоминание', attachments: []});
     await ReactTestRenderer.act(async () => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
-    const row = tree.root.findAllByType('PaperButton' as unknown as React.ElementType)
-      .find(node => Array.isArray(node.props.children) && node.props.children.includes('Уведомление'));
-    await ReactTestRenderer.act(async () => row!.props.onPress());
+    await ReactTestRenderer.act(async () => button('СДО Прометей · Уведомление').props.onPress());
     expect(button('Копировать логин').props.disabled).toBe(true);
     expect(button('Копировать пароль').props.disabled).toBe(true);
-    expect(tree.root.findByProps({title: 'Перейти в Прометей'}).props.icon).toBe('torch');
+    expect(tree.root.findAllByProps({title: 'Перейти в Прометей'}).every(node => node.props.icon === 'torch')).toBe(true);
   });
 });
