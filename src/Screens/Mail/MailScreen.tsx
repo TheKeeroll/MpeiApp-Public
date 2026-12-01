@@ -4,6 +4,7 @@ import {useIsFocused, type NavigationProp, type ParamListBase} from '@react-navi
 import {Button, TextInput, useTheme} from 'react-native-paper';
 import {useSelector} from 'react-redux';
 import {WebView} from 'react-native-webview';
+import {SafeAreaView} from 'react-native-safe-area-context';
 import type {RootState} from '../../API/Redux/Store';
 import BARSAPI from '../../Common/Globals';
 import {URLS} from '../../Common/Constants';
@@ -12,19 +13,27 @@ import StickyBannerSlot from '../../Ads/StickyBannerSlot';
 import {YANDEX_INLINE_AD_PLACEMENTS, YANDEX_STICKY_AD_PLACEMENTS} from '../../Ads/AdPlacements';
 import {useMailSession, type MailPreview} from '../../Mail/MailSession';
 import type {MailMessage} from '../../Mail/OwaReader';
-import type {CustomTheme} from '../../Themes/Themes';
+import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
 import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
 
 const useConfirmedLegacyMail = () => {
   const mail = useSelector((state: RootState) => state.Mail);
-  return mail.status === 'LOADED' && mail.data?.mode === 'legacy' ? mail.data : undefined;
+  return (mail.status === 'LOADED' || BARSAPI.TestMode) && mail.data?.mode === 'legacy' ? mail.data : undefined;
 };
 
 type OpenAttachment = {name: string; content: MailPreview; page: number};
 
 export default function MailScreen({navigation}: {navigation: NavigationProp<ParamListBase>}) {
   const {colors} = useTheme<CustomTheme>();
+  const controlTheme = {colors: {
+    primary: colors.text,
+    onPrimary: colors.background,
+    onSurface: colors.text,
+    onSurfaceVariant: withOpacity(colors.text, 80),
+    outline: withOpacity(colors.text, 48),
+  }};
+  const inputColors = {theme: controlTheme, textColor: colors.text, activeOutlineColor: colors.textUnderline};
   const focused = useIsFocused();
   const session = useMailSession();
   const legacy = useConfirmedLegacyMail();
@@ -103,18 +112,18 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   const notice = error || session.error;
   const legacyMailbox = session.barsLoggedIn && legacy;
   return (
-    <View style={[styles.screen, {backgroundColor: colors.background}]}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.screen, {backgroundColor: colors.background}]}>
       <NavigationHeader navigation={navigation} title="Почта"/>
       {session.login ? (
         <>
           <View style={styles.account}>
             <Text style={[styles.accountName, {color: colors.text}]}>{session.login}</Text>
-            <Button onPress={logout}>Выйти из почты</Button>
+            <Button theme={controlTheme} onPress={logout}>Выйти из почты</Button>
           </View>
           {notice ? <Text accessibilityRole="alert" style={[styles.notice, {color: colors.error}]}>{notice}</Text> : null}
           {attachment ? (
             <>
-              <Button disabled={opening} onPress={closeAttachment}>К письму</Button>
+              <Button theme={controlTheme} disabled={opening} onPress={closeAttachment}>К письму</Button>
               <Text numberOfLines={2} style={[styles.notice, {color: colors.text}]}>{attachment.name}</Text>
               {attachment.content.kind === 'pdf' ? (
                 <WebView
@@ -140,17 +149,17 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
               )}
               {attachment.content.kind === 'image' && (attachment.content.pageCount ?? 0) > 1 && (
                 <View style={styles.account}>
-                  <Button disabled={opening || attachment.page === 0}
+                  <Button theme={controlTheme} disabled={opening || attachment.page === 0}
                     onPress={() => void openAttachment(attachment.name, attachment.page - 1, attachment.page - 1)}>Назад</Button>
                   <Text style={{color: colors.text}}>{attachment.page + 1} / {attachment.content.pageCount}</Text>
-                  <Button disabled={opening || attachment.page + 1 === attachment.content.pageCount}
+                  <Button theme={controlTheme} disabled={opening || attachment.page + 1 === attachment.content.pageCount}
                     onPress={() => void openAttachment(attachment.name, attachment.page + 1, attachment.page + 1)}>Далее</Button>
                 </View>
               )}
             </>
           ) : message ? (
             <ScrollView contentContainerStyle={styles.content}>
-              <Button disabled={opening} onPress={() => {
+              <Button theme={controlTheme} disabled={opening} onPress={() => {
                 setMessage(undefined);
                 setError('');
               }}>К списку писем</Button>
@@ -158,22 +167,22 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
               <Text style={{color: colors.text}}>{message.sender}</Text>
               <Text selectable style={{color: colors.text}}>{message.text}</Text>
               {message.attachments.map(({name, preview}, index) => preview
-                ? <Button key={index} mode="outlined" icon="paperclip" disabled={opening}
+                ? <Button key={index} theme={controlTheme} mode="outlined" icon="paperclip" disabled={opening}
                     onPress={() => void openAttachment(name, preview)}>{name}</Button>
                 : <Text key={index} style={{color: colors.text}}>{name}</Text>)}
-              {message.attachments.length ? <Button onPress={() => openWebMail()}>Вложения в веб-почте</Button> : null}
+              {message.attachments.length ? <Button theme={controlTheme} onPress={() => openWebMail()}>Вложения в веб-почте</Button> : null}
               {focused && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailMessage}/>}
             </ScrollView>
           ) : (
             <>
               {session.folders.length > 0 && (
                 <ScrollView horizontal style={styles.folders} contentContainerStyle={styles.folderItems}>
-                  <Button mode={!session.folderId ? 'contained' : 'text'}
+                  <Button theme={controlTheme} mode={!session.folderId ? 'contained' : 'text'}
                     disabled={session.busy || opening} onPress={() => void session.selectFolder()}>
                     Входящие
                   </Button>
                   {session.folders.filter(folder => !/^входящие$|^inbox$/i.test(folder.name)).map(folder => (
-                    <Button key={folder.id} mode={session.folderId === folder.id ? 'contained' : 'text'}
+                    <Button key={folder.id} theme={controlTheme} mode={session.folderId === folder.id ? 'contained' : 'text'}
                       disabled={session.busy || opening} onPress={() => void session.selectFolder(folder.id)}>
                       {folder.name}
                     </Button>
@@ -212,25 +221,25 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
           ) : (
             <>
               {session.barsLoggedIn ? (
-                <Button mode="outlined" disabled={session.busy} onPress={() => void session.signIn(BARSAPI.GetCreds(), true)}>
+                <Button theme={controlTheme} mode="outlined" disabled={session.busy} onPress={() => void session.signIn(BARSAPI.GetCreds(), true)}>
                   Использовать данные аккаунта БАРС
                 </Button>
               ) : (
                 <>
                   <Text style={{color: colors.text}}>Войдите в БАРС, чтобы использовать те же данные для почты.</Text>
-                  <Button mode="outlined" onPress={() => navigation.navigate('loginMain')}>Перейти ко входу в БАРС</Button>
+                  <Button theme={controlTheme} mode="outlined" onPress={() => navigation.navigate('loginMain')}>Перейти ко входу в БАРС</Button>
                 </>
               )}
             </>
           )}
-          <Button accessibilityState={{expanded}} onPress={() => setExpanded(value => !value)}>
+          <Button theme={controlTheme} accessibilityState={{expanded}} onPress={() => setExpanded(value => !value)}>
             Ввести логин и пароль вручную
           </Button>
           {expanded && (
             <>
-              <TextInput label="Логин" value={login} onChangeText={setLogin} autoCapitalize="none"
+              <TextInput {...inputColors} label="Логин" value={login} onChangeText={setLogin} autoCapitalize="none"
                 autoCorrect={false} autoComplete="username" editable={!session.busy} mode="outlined"/>
-              <TextInput label="Пароль" value={password} onChangeText={setPassword} secureTextEntry
+              <TextInput {...inputColors} label="Пароль" value={password} onChangeText={setPassword} secureTextEntry
                 autoComplete="current-password" editable={!session.busy} mode="outlined"/>
               {focused && <AnimatedActionButton title={session.busy ? 'Вход…' : 'Войти'} icon="login"
                 disabled={!login.trim() || !password || session.busy}
@@ -241,11 +250,11 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
             </>
           )}
           {notice ? <Text accessibilityRole="alert" style={{color: colors.error}}>{notice}</Text> : null}
-          {!legacyMailbox && <Button onPress={() => openWebMail()}>Открыть веб-почту</Button>}
+          {!legacyMailbox && <Button theme={controlTheme} onPress={() => openWebMail()}>Открыть веб-почту</Button>}
           {focused && !legacyMailbox && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailEntry}/>}
         </ScrollView>
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
