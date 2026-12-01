@@ -29,7 +29,8 @@ export const URLS = {
   HM_REPORTS: 'https://bars.mpei.ru/bars_web/Report/ListReport',
 
   MAIL_LEGACY: 'https://legacy.mpei.ru',
-  MAIL_MODERN: 'https://mail.mpei.ru'
+  MAIL_MODERN: 'https://mail.mpei.ru',
+  PROMETHEUS_STUDENT: 'https://dot.mpei.ac.ru/close/students/info.asp'
 }
 
 export type BARSBrowserProfile = Readonly<{

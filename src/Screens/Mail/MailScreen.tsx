@@ -5,6 +5,8 @@ import {Button, TextInput, useTheme} from 'react-native-paper';
 import {useSelector} from 'react-redux';
 import {WebView} from 'react-native-webview';
 import {SafeAreaView} from 'react-native-safe-area-context';
+import Clipboard from '@react-native-clipboard/clipboard';
+import MaterialDesignIcon from '@react-native-vector-icons/material-design-icons/static';
 import type {RootState} from '../../API/Redux/Store';
 import BARSAPI from '../../Common/Globals';
 import {URLS} from '../../Common/Constants';
@@ -13,6 +15,7 @@ import StickyBannerSlot from '../../Ads/StickyBannerSlot';
 import {YANDEX_INLINE_AD_PLACEMENTS, YANDEX_STICKY_AD_PLACEMENTS} from '../../Ads/AdPlacements';
 import {useMailSession, type MailPreview} from '../../Mail/MailSession';
 import type {MailMessage} from '../../Mail/OwaReader';
+import {isPrometheusSender, readPrometheusCredentials} from '../../Mail/PrometheusMail';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
 import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
@@ -23,6 +26,7 @@ const useConfirmedLegacyMail = () => {
 };
 
 type OpenAttachment = {name: string; content: MailPreview; page: number};
+type OpenMessage = MailMessage & {fromPrometheus: boolean};
 
 export default function MailScreen({navigation}: {navigation: NavigationProp<ParamListBase>}) {
   const {colors} = useTheme<CustomTheme>();
@@ -40,8 +44,9 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   const [expanded, setExpanded] = React.useState(false);
   const [login, setLogin] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const [message, setMessage] = React.useState<MailMessage>();
+  const [message, setMessage] = React.useState<OpenMessage>();
   const [attachment, setAttachment] = React.useState<OpenAttachment>();
+  const [copied, setCopied] = React.useState<'login' | 'password'>();
   const [opening, setOpening] = React.useState(false);
   const [error, setError] = React.useState('');
 
@@ -54,8 +59,14 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
     if (opening) return;
     setOpening(true);
     setError('');
+    setCopied(undefined);
     try {
-      setMessage(await session.read(id));
+      const summary = session.messages.find(row => row.id === id);
+      const detail = await session.read(id);
+      setMessage({
+        ...detail,
+        fromPrometheus: isPrometheusSender(detail.sender) || isPrometheusSender(summary?.sender),
+      });
     } catch {
       setError('Не удалось открыть письмо.');
     } finally {
@@ -111,6 +122,18 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
 
   const notice = error || session.error;
   const legacyMailbox = session.barsLoggedIn && legacy;
+  const prometheus = message?.fromPrometheus ? readPrometheusCredentials(message.text) : undefined;
+  const copyPrometheusField = (field: 'login' | 'password') => {
+    const value = prometheus?.[field];
+    if (!value) return;
+    Clipboard.setString(value);
+    setCopied(field);
+  };
+  const openPrometheus = () => {
+    setError('');
+    void Linking.openURL(URLS.PROMETHEUS_STUDENT).catch(() => setError('Не удалось открыть «Прометей».'));
+  };
+
   return (
     <SafeAreaView edges={['left', 'right']} style={[styles.screen, {backgroundColor: colors.background}]}>
       <NavigationHeader navigation={navigation} title="Почта"/>
@@ -166,6 +189,23 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
               <Text style={[styles.title, {color: colors.text}]}>{message.subject || 'Без темы'}</Text>
               <Text style={{color: colors.text}}>{message.sender}</Text>
               <Text selectable style={{color: colors.text}}>{message.text}</Text>
+              {prometheus && <View style={styles.prometheusActions}>
+                <View style={styles.prometheusCopyButtons}>
+                  <Button theme={controlTheme} mode="outlined" disabled={!prometheus.login}
+                    style={styles.prometheusCopy} contentStyle={styles.copyTarget} onPress={() => copyPrometheusField('login')}>
+                    Копировать логин
+                  </Button>
+                  <Button theme={controlTheme} mode="outlined" disabled={!prometheus.password}
+                    style={styles.prometheusCopy} contentStyle={styles.copyTarget} onPress={() => copyPrometheusField('password')}>
+                    Копировать пароль
+                  </Button>
+                </View>
+                {copied && <Text accessibilityLiveRegion="polite" style={{color: colors.text}}>
+                  {copied === 'login' ? 'Логин скопирован.' : 'Пароль скопирован.'}
+                </Text>}
+                <AnimatedActionButton visible={focused} title="Перейти в Прометей" icon="torch"
+                  style={styles.prometheusOpen} onPress={openPrometheus}/>
+              </View>}
               {message.attachments.map(({name, preview}, index) => preview
                 ? <Button key={index} theme={controlTheme} mode="outlined" icon="paperclip" disabled={opening}
                     onPress={() => void openAttachment(name, preview)}>{name}</Button>
@@ -195,12 +235,20 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
                 refreshing={session.busy}
                 onRefresh={() => void session.refresh()}
                 ListEmptyComponent={<Text style={[styles.notice, {color: colors.text}]}>В этой папке нет писем</Text>}
-                renderItem={({item}) => (
-                  <Button mode="text" disabled={opening || session.busy} onPress={() => void openMessage(item.id)}
+                renderItem={({item}) => {
+                  const fromPrometheus = isPrometheusSender(item.sender);
+                  const subject = item.subject || 'Без темы';
+                  const description = [item.unread && 'Непрочитанное письмо', item.sender, subject].filter(Boolean).join(' · ');
+                  return <Button theme={controlTheme} mode="text" disabled={opening || session.busy}
+                    accessibilityLabel={description} onPress={() => void openMessage(item.id)}
+                    icon={fromPrometheus ? ({size}) => <MaterialDesignIcon accessible={false}
+                      name="torch" size={size} color={colors.textUnderline}/> : undefined}
+                    style={fromPrometheus && [styles.prometheusRow, {backgroundColor: colors.surface, borderLeftColor: colors.textUnderline}]}
+                    contentStyle={fromPrometheus ? styles.prometheusRowContent : undefined}
                     labelStyle={{color: colors.text, fontWeight: item.unread ? '700' : '400'}}>
-                    {item.sender ? item.sender + ' · ' : ''}{item.subject || 'Без темы'}
-                  </Button>
-                )}
+                    {item.sender ? item.sender + ' · ' : ''}{subject}
+                  </Button>;
+                }}
               />
               <StickyBannerSlot placement={YANDEX_STICKY_AD_PLACEMENTS.mailInbox}/>
             </>
@@ -267,4 +315,11 @@ const styles = StyleSheet.create({
   accountName: {flexShrink: 1, fontWeight: '600'},
   folders: {flexGrow: 0},
   folderItems: {paddingHorizontal: 12, paddingBottom: 8, gap: 4},
+  prometheusActions: {gap: 8},
+  prometheusCopyButtons: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  prometheusCopy: {flexGrow: 1, flexBasis: 152},
+  copyTarget: {minHeight: 44},
+  prometheusOpen: {flex: 0, minHeight: 66},
+  prometheusRow: {marginHorizontal: 8, marginVertical: 2, borderLeftWidth: 3},
+  prometheusRowContent: {justifyContent: 'flex-start'},
 });

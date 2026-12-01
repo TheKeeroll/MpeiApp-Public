@@ -1,5 +1,7 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import {Linking} from 'react-native';
+import type {MailSummary} from '../src/Mail/OwaReader';
 
 let mockBarsLoggedIn = false;
 let mockMailLogin: string | undefined;
@@ -7,7 +9,10 @@ const mockSignIn = jest.fn();
 const mockRead = jest.fn();
 const mockPreviewAttachment = jest.fn();
 const mockReleaseAttachment = jest.fn();
+const mockCopy = jest.fn();
 const mockNavigation = {navigate: jest.fn()};
+const attachmentRow = {id: 'test-message', subject: 'Тест вложений', sender: '', unread: false};
+let mockMessages: MailSummary[] = [attachmentRow];
 jest.mock('@react-navigation/native', () => ({useIsFocused: () => true}));
 jest.mock('react-redux', () => ({useSelector: () => ({status: 'LOADING', data: null})}));
 jest.mock('../src/Common/Globals', () => ({
@@ -21,7 +26,7 @@ jest.mock('../src/Mail/MailSession', () => ({
     login: mockMailLogin,
     signIn: mockSignIn,
     folders: [],
-    messages: [{id: 'test-message', subject: 'Тест вложений'}],
+    messages: mockMessages,
     read: mockRead,
     previewAttachment: mockPreviewAttachment,
     releaseAttachment: mockReleaseAttachment,
@@ -33,6 +38,7 @@ jest.mock('../src/Ads/InlineBannerAd', () => 'InlineBannerAd');
 jest.mock('../src/Ads/StickyBannerSlot', () => 'StickyBannerSlot');
 jest.mock('react-native-webview', () => ({WebView: 'WebView'}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView'}));
+jest.mock('@react-native-clipboard/clipboard', () => ({setString: mockCopy}));
 jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}));
 jest.mock('react-native-paper', () => ({
   Button: 'PaperButton',
@@ -48,6 +54,7 @@ describe('mail entry', () => {
 
   beforeEach(() => {
     mockMailLogin = undefined;
+    mockMessages = [attachmentRow];
     jest.clearAllMocks();
   });
   afterEach(async () => {await ReactTestRenderer.act(() => tree?.unmount());});
@@ -101,5 +108,50 @@ describe('mail entry', () => {
     await ReactTestRenderer.act(() => button('К письму').props.onPress());
     expect(mockReleaseAttachment).toHaveBeenCalledTimes(1);
     expect(button('report.txt')).toBeDefined();
+  });
+
+  it('marks Prometheus mail, copies each field on request, and opens the fixed web address', async () => {
+    mockMailLogin = 'mail-fixture';
+    const sender = 'СДО Прометей';
+    mockMessages = [
+      {id: 'prometheus', sender, subject: 'Назначение экзамена', unread: true},
+      {id: 'regular', sender: 'Студент', subject: 'СДО Прометей', unread: false},
+    ];
+    mockRead.mockResolvedValue({
+      subject: 'Назначение экзамена', sender: '', text: 'Логин: FixtureUser\nПароль: FiX&!42', attachments: [],
+    });
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await ReactTestRenderer.act(async () => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
+      const buttons = tree.root.findAllByType('PaperButton' as unknown as React.ElementType);
+      const notice = buttons.find(row => row.props.children.includes('Назначение экзамена'));
+      const regular = buttons.find(row => Array.isArray(row.props.children) && row.props.children.includes('СДО Прометей'));
+      expect(notice?.props.icon({size: 20}).props.name).toBe('torch');
+      expect(notice?.props.labelStyle.fontWeight).toBe('700');
+      expect(notice?.props.accessibilityLabel).toBe('Непрочитанное письмо · СДО Прометей · Назначение экзамена');
+      expect(regular?.props.icon).toBeUndefined();
+      await ReactTestRenderer.act(async () => notice!.props.onPress());
+      expect(mockCopy).not.toHaveBeenCalled();
+      await ReactTestRenderer.act(() => button('Копировать логин').props.onPress());
+      await ReactTestRenderer.act(() => button('Копировать пароль').props.onPress());
+      expect(mockCopy.mock.calls).toEqual([['FixtureUser'], ['FiX&!42']]);
+      await ReactTestRenderer.act(() => tree.root.findByProps({title: 'Перейти в Прометей'}).props.onPress());
+      expect(open).toHaveBeenCalledWith('https://dot.mpei.ac.ru/close/students/info.asp');
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('keeps the portal button for notices without credentials and disables both copy controls', async () => {
+    mockMailLogin = 'mail-fixture';
+    mockMessages = [{id: 'prometheus', sender: 'СДО Прометей', subject: 'Уведомление', unread: false}];
+    mockRead.mockResolvedValue({subject: 'Уведомление', sender: 'СДО Прометей', text: 'Напоминание', attachments: []});
+    await ReactTestRenderer.act(async () => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
+    const row = tree.root.findAllByType('PaperButton' as unknown as React.ElementType)
+      .find(node => Array.isArray(node.props.children) && node.props.children.includes('Уведомление'));
+    await ReactTestRenderer.act(async () => row!.props.onPress());
+    expect(button('Копировать логин').props.disabled).toBe(true);
+    expect(button('Копировать пароль').props.disabled).toBe(true);
+    expect(tree.root.findByProps({title: 'Перейти в Прометей'}).props.icon).toBe('torch');
   });
 });
