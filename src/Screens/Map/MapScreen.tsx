@@ -33,7 +33,9 @@ import LoadingScreen from "../LoadingScreen/LoadingScreen.tsx";
 import {Avatar} from "react-native-paper";
 
 
-YaMap.init(YANDEX_MAPS_API_KEY)
+const isLegacyAndroid = Platform.OS === 'android' && Platform.Version < 26
+// MapKit's native library requires Android 8 even when the map tab is closed.
+if (!isLegacyAndroid) YaMap.init(YANDEX_MAPS_API_KEY)
 
 //Ionic school | home | star | fast-food
 type PlaceCategory = 'Корпуса'|'Общежития'|'Точки интереса'| 'Еда' | 'Кафедры'
@@ -195,7 +197,7 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
     const [searchExpanded, setSearchExpanded] = useState(false)
     const [selectedCategory, setSelectedCategory] = useState<PlaceCategory | 'main'>('main')
 
-    if(Platform.OS == 'android' && Platform.Version < 26) {
+    if (isLegacyAndroid) {
         return (<SafeAreaView style={{
             flex: 1,
             backgroundColor: colors.background,
