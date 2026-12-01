@@ -1,0 +1,33 @@
+diff --git a/node_modules/react-native-nitro-modules/cpp/core/Promise.hpp b/node_modules/react-native-nitro-modules/cpp/core/Promise.hpp
+--- a/node_modules/react-native-nitro-modules/cpp/core/Promise.hpp
++++ b/node_modules/react-native-nitro-modules/cpp/core/Promise.hpp
+@@ -36,6 +36,15 @@ class Promise final {
+   ~Promise() {
+     if (isPending()) [[unlikely]] {
+       auto message = std::string("Timeouted: Promise<") + TypeInfo::getFriendlyTypename<TResult>() + "> was destroyed!";
+-      reject(std::make_exception_ptr(std::runtime_error(message)));
++#if defined(__APPLE__)
++      // Avoid iOS 18-only libc++ imports when Swift instantiates this template.
++      try {
++        throw std::runtime_error(message);
++      } catch (...) {
++        reject(std::current_exception());
++      }
++#else
++      reject(std::make_exception_ptr(std::runtime_error(message)));
++#endif
+     }
+   }
+diff --git a/node_modules/react-native-nitro-modules/ios/utils/RuntimeError.hpp b/node_modules/react-native-nitro-modules/ios/utils/RuntimeError.hpp
+--- a/node_modules/react-native-nitro-modules/ios/utils/RuntimeError.hpp
++++ b/node_modules/react-native-nitro-modules/ios/utils/RuntimeError.hpp
+@@ -16,3 +16,8 @@ namespace margelo::nitro {
+ static inline std::exception_ptr makeException(const std::string& message) {
+-  return std::make_exception_ptr(std::runtime_error(message));
++  // Use the exception path supported by libc++ before iOS 18.
++  try {
++    throw std::runtime_error(message);
++  } catch (...) {
++    return std::current_exception();
++  }
+ }

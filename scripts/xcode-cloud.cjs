@@ -2,8 +2,8 @@
 
 // Only Node built-ins: preflight runs before Yarn installs dependencies.
 const {execFileSync} = require('node:child_process');
-const {chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync} = require('node:fs');
-const {dirname, join, resolve} = require('node:path');
+const {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync} = require('node:fs');
+const {basename, dirname, join, resolve} = require('node:path');
 
 const PROJECT = 'ios/MpeiApp.xcodeproj/project.pbxproj';
 const PLACEMENTS = Object.freeze([
@@ -217,6 +217,18 @@ function validateArchiveMetadata(app, widget, version, number) {
   }
 }
 
+function verifyCppExceptionImports(executable, run = execFileSync) {
+  const symbols = run('/usr/bin/xcrun', ['nm', '-arch', 'arm64', '-m', '-u', executable], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024,
+  });
+  // Strong imports of these libc++ exception helpers stop dyld on iOS 15–17.
+  const unavailable = /^[ \t]*\(undefined\) external[ \t]+(___cxa_init_primary_exception|__ZNSt13exception_ptr31__from_native_exception_pointerEPv)(?=\s|$)/gm;
+  const missing = [...new Set([...symbols.matchAll(unavailable)].map(match => match[1]))];
+  if (missing.length) {
+    throw new Error(`${basename(executable)} imports libc++ symbols requiring iOS 18: ${missing.join(', ')}. Check the Nitro Modules compatibility patch.`);
+  }
+}
+
 function verifyArchive(root, env) {
   if (!env.CI_ARCHIVE_PATH) throw new Error('CI_ARCHIVE_PATH is missing after the successful archive action.');
   const applications = join(env.CI_ARCHIVE_PATH, 'Products/Applications');
@@ -224,7 +236,17 @@ function verifyArchive(root, env) {
   if (apps.length !== 1) throw new Error('Expected one iOS application in CI_ARCHIVE_PATH.');
   const app = join(applications, apps[0]);
   const readPlist = path => JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}));
-  validateArchiveMetadata(readPlist(join(app, 'Info.plist')), readPlist(join(app, 'PlugIns/ScheduleWidgetExtension.appex/Info.plist')), releaseVersion(root), env.CI_BUILD_NUMBER);
+  const appInfo = readPlist(join(app, 'Info.plist'));
+  validateArchiveMetadata(appInfo, readPlist(join(app, 'PlugIns/ScheduleWidgetExtension.appex/Info.plist')), releaseVersion(root), env.CI_BUILD_NUMBER);
+  const {CFBundleExecutable: executable} = appInfo;
+  if (typeof executable !== 'string' || !executable || basename(executable) !== executable || executable === '.' || executable === '..') {
+    throw new Error('The archived app must identify its executable in Info.plist.');
+  }
+  verifyCppExceptionImports(join(app, executable));
+  for (const name of ['NitroModules', 'NitroMmkv']) {
+    const framework = join(app, 'Frameworks', `${name}.framework`, name);
+    if (existsSync(framework)) verifyCppExceptionImports(framework);
+  }
 }
 
 function cloudRoot(env) {
@@ -255,7 +277,7 @@ if (require.main === module) {
       console.log(`Prepared MpeiApp ${result.version} (${result.build}); app and widget share the Cloud build number.`);
     } else if (command === 'verify-archive') {
       verifyArchive(cloudRoot(process.env), process.env);
-      console.log('Archive versions, shared build number, minimum iOS and single-scene lifecycle verified.');
+      console.log('Archive versions, shared build number, minimum iOS, single-scene lifecycle and libc++ imports verified.');
     } else throw new Error('Usage: node scripts/xcode-cloud.cjs variables|preflight|prepare|verify-archive');
   } catch (error) {
     console.error(`[Xcode Cloud] ${error.message}`);
@@ -264,4 +286,4 @@ if (require.main === module) {
 }
 
 module.exports = {PLACEMENTS, AD_VARIABLE, configurationVariables, readClientConfiguration, renderClientConfiguration,
-  releaseVersion, validateToolchainLocks, cloudBuildNumber, synchronizeBuildNumber, prepareBuild, validateArchiveMetadata};
+  releaseVersion, validateToolchainLocks, cloudBuildNumber, synchronizeBuildNumber, prepareBuild, validateArchiveMetadata, verifyCppExceptionImports};
