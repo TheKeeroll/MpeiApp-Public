@@ -57,6 +57,24 @@ jest.mock('@react-native-vector-icons/ionicons/static', () => () => null);
 const MapScreen = require('../src/Screens/Map/MapScreen').default;
 const hostType = (name: string) => name as React.ElementType;
 
+it('skips native MapKit initialization on Android 7 when the screen module is loaded', () => {
+  try {
+    jest.isolateModules(() => {
+      const {Platform: legacyPlatform} = require('react-native');
+      jest.replaceProperty(legacyPlatform, 'OS', 'android');
+      jest.spyOn(legacyPlatform, 'Version', 'get').mockReturnValue(25);
+      const map = require('react-native-yamap').default;
+      map.init.mockClear();
+
+      require('../src/Screens/Map/MapScreen');
+
+      expect(map.init).not.toHaveBeenCalled();
+    });
+  } finally {
+    jest.restoreAllMocks();
+  }
+});
+
 describe.each(['android', 'ios'] as const)('map object lifetime on %s', platform => {
   let tree: ReactTestRenderer.ReactTestRenderer;
   let layoutAnimation: jest.SpyInstance;
