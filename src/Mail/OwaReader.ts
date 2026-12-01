@@ -7,6 +7,8 @@ export type MailSummary = {
   subject: string;
   sender: string;
   unread: boolean;
+  hasAttachments?: boolean;
+  received?: string;
 };
 
 export type MailMessage = Pick<MailSummary, 'subject' | 'sender'> & {
@@ -17,13 +19,37 @@ export type MailMessage = Pick<MailSummary, 'subject' | 'sender'> & {
 export type MailAttachmentKind = 'image' | 'pdf' | 'text';
 export type MailAttachment = {
   name: string;
-  preview?: {path: string; kind: MailAttachmentKind};
+  preview?: {path: string; kind: MailAttachmentKind; encoding?: string};
 };
 
-export type MailFolder = {id: string; name: string};
-export type MailListing = {messages: MailSummary[]; folders: MailFolder[]};
+export type MailFolder = {id: string; name: string; path?: string};
+export type MailListing = {
+  messages: MailSummary[];
+  folders: MailFolder[];
+  pagination?: {page: number; pages: number[]; path: string};
+  unreadForm?: Record<string, string>;
+};
 
-export const parseInbox = (html: string): MailListing => {
+const cleanLabel = (label: string) => label.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '').replace(/\s+/gu, ' ').trim();
+export const isInboxFolder = (name: string) => /^(входящие|inbox)$/iu.test(name);
+
+const folderPath = (href: string): string | undefined => {
+  try {
+    const url = new URL(href, URLS.MAIL_MODERN + '/owa/');
+    if (url.origin === URLS.MAIL_MODERN && !url.username && !url.password && url.pathname === '/owa/' &&
+        url.searchParams.get('ae') === 'Folder' && url.searchParams.get('t') === 'IPF.Note' && url.searchParams.get('id')) {
+      return url.pathname + url.search;
+    }
+  } catch {}
+  return undefined;
+};
+
+export const mailPagePath = (path: string, page: number) => {
+  const base = path.replace(/&pg=\d+(?=&|$)/u, '');
+  return `${base}&pg=${page}`;
+};
+
+export const parseInbox = (html: string, path = '/owa/'): MailListing => {
   const page = parse(html);
   const links = page.querySelectorAll('a[name="lnkFldr"]');
   if (!page.querySelector('input[name="X-OWA-CANARY"]') ||
@@ -32,10 +58,12 @@ export const parseInbox = (html: string): MailListing => {
   }
   const folders = new Map<string, MailFolder>();
   for (const link of links) {
-    const query = link.getAttribute('href')?.split('?')[1];
+    const href = link.getAttribute('href') ?? '';
+    const query = href.split('?')[1];
     const id = query ? new URLSearchParams(query).get('id') : null;
-    const name = (link.getAttribute('title') || link.text).trim();
-    if (id && name) folders.set(id, {id, name});
+    const name = (link.getAttribute('title') || link.text).trim().replace(/\s*\(\d+\)$/, '');
+    const safePath = folderPath(href);
+    if (id && name) folders.set(id, {id, name, ...(safePath && {path: safePath})});
   }
   const messages = new Map<string, MailSummary>();
   for (const input of page.querySelectorAll('input[name="chkmsg"]')) {
@@ -48,19 +76,40 @@ export const parseInbox = (html: string): MailListing => {
       !cell.querySelector('a, input, img') && cell.text.trim() &&
       !/^\d/.test(cell.text.trim()),
     );
+    const hasAttachments = row.querySelectorAll('img[src]').some(img => /\/attch\.(png|gif)(?:\?|$)/i.test(img.getAttribute('src') ?? ''));
+    const received = row.querySelectorAll('td.sc').map(cell => cleanLabel(cell.text))
+      .find(value => /\d{1,2}:\d{2}|\d{1,2}[./]\d{1,2}/u.test(value));
     messages.set(id, {
       id,
-      subject: subject.text.trim(),
-      sender: sender?.text.trim() ?? '',
+      subject: cleanLabel(subject.getAttribute('title') || subject.text),
+      sender: sender ? cleanLabel(sender.getAttribute('title') || sender.text) : '',
       unread: /\bbold\b/i.test(row.getAttribute('style') ?? ''),
+      ...(hasAttachments && {hasAttachments}),
+      ...(received && {received}),
     });
   }
-  return {messages: [...messages.values()], folders: [...folders.values()]};
+  const result: MailListing = {messages: [...messages.values()], folders: [...folders.values()]};
+  const listPath = folderPath(path) ?? result.folders.find(folder => isInboxFolder(folder.name))?.path;
+  const current = Number(/\ba_sPg\s*=\s*["'](\d+)["']/u.exec(html)?.[1]) || 1;
+  const pages = [...new Set([current, ...page.querySelectorAll('[onclick]').flatMap(node => {
+    const match = /\bonClkPg\(\s*['"]?(\d{1,6})['"]?\s*\)/u.exec(node.getAttribute('onclick') ?? '');
+    return match && Number(match[1]) > 0 ? [Number(match[1])] : [];
+  })])].sort((a, b) => a - b);
+  if (listPath) result.pagination = {page: current, pages, path: listPath};
+  const form = page.querySelector('form#frm');
+  if (form && listPath) {
+    const fields = Object.fromEntries(form.querySelectorAll('input[type=hidden][name]').map(input =>
+      [input.getAttribute('name')!, input.getAttribute('value') ?? '']));
+    if (fields['X-OWA-CANARY'] && Object.hasOwn(fields, 'hidcmdpst')) result.unreadForm = fields;
+  }
+  return result;
 };
 
+export const mailFileExtension = (name: string) => /\.([a-z0-9]{1,8})(?=\s*(?:\(|$))/i.exec(cleanLabel(name))?.[1]?.toLowerCase();
+
 const attachmentPreview = (name: string, href: string): MailAttachment['preview'] => {
-  const extension = /\.(png|jpe?g|pdf|txt)(?:\s*\([^)]*\))?$/i.exec(name)?.[1].toLowerCase();
-  if (!extension) return undefined;
+  const extension = mailFileExtension(name);
+  if (!extension || !/^(png|jpe?g|pdf|txt)$/.test(extension)) return undefined;
 
   try {
     const url = new URL(href, URLS.MAIL_MODERN + '/owa/');
@@ -80,15 +129,20 @@ export const parseMessage = (html: string): MailMessage => {
   if (!body) throw new Error('Unrecognized message');
   const bodyLinks = new Set(body.querySelectorAll('a'));
   for (const node of body.querySelectorAll('script, style, iframe')) node.remove();
+  const text = body.structuredText.trim();
   return {
     subject: page.querySelector('.sub')?.text.trim() ?? '',
     sender: page.querySelector('.rwRRO')?.text.trim() ?? '',
-    text: body.structuredText.trim(),
-    attachments: page.querySelectorAll('#divAtt a[href*="attachment.ashx"]')
+    text,
+    attachments: page.querySelectorAll('#divAtt a[href], #divAttt a[href]')
+      .filter(node => /(?:^|\/)attachment\.ashx\?/i.test(node.getAttribute('href') ?? ''))
       .filter(node => !bodyLinks.has(node))
       .map(node => {
-        const name = node.text.trim();
-        return {name, preview: attachmentPreview(name, node.getAttribute('href') ?? '')};
+        const title = cleanLabel(node.getAttribute('title') ?? '');
+        const name = (mailFileExtension(title) ? title : cleanLabel(node.text) || title);
+        const preview = attachmentPreview(name, node.getAttribute('href') ?? '');
+        if (preview?.kind === 'text' && /(?:cp|windows)[\s-]*1251/iu.test(text)) preview.encoding = 'windows-1251';
+        return {name, preview};
       })
       .filter(attachment => attachment.name),
   };

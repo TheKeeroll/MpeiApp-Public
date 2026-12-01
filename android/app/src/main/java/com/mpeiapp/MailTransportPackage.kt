@@ -24,6 +24,7 @@ import java.io.File
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -88,6 +89,22 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod
+    fun markUnread(path: String, form: String, promise: Promise) = executor.execute {
+        resolve(promise) {
+            val active = session ?: error("No active mail session")
+            require(path.startsWith("/owa/?ae=Folder&"))
+            val command = Request.Builder().url(ORIGIN + path)
+                .header("Origin", ORIGIN)
+                .header("Referer", ORIGIN + path)
+                .post(form.toRequestBody(FORM_CONTENT_TYPE)).build()
+            val html = active.newCall(command).execute().use { response ->
+                if (redirectTarget(response)?.encodedPath == "/owa/") null else readHtml(response)
+            }
+            html ?: read(active, path)
+        }
+    }
+
+    @ReactMethod
     fun close(promise: Promise) = executor.execute {
         val active = session
         session = null
@@ -116,18 +133,19 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod
-    fun previewAttachment(path: String, kind: String, promise: Promise) = executor.execute {
+    fun previewAttachment(path: String, kind: String, encoding: String?, promise: Promise) = executor.execute {
         resolve(promise) {
             val active = session ?: error("No active mail session")
             require(path.startsWith("/owa/attachment.ashx?") && path.length <= 8192)
             require(kind in setOf("image", "pdf", "text"))
             clearPreview()
             try {
-                request(active, path).use { response ->
+                val download = Request.Builder().url(ORIGIN + path).header("Referer", ORIGIN + "/owa/").build()
+                active.newCall(download).execute().use { response ->
                     if (!response.isSuccessful) throw MailHttpError(response.code)
                     val body = response.body ?: error("Empty attachment")
                     val contentType = body.contentType()
-                    val mime = contentType?.let { it.type + "/" + it.subtype }
+                    val mime = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
                     val allowed = when (kind) {
                         "image" -> IMAGE_MIME_TYPES
                         "pdf" -> setOf("application/pdf")
@@ -140,9 +158,21 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
                         throw MailAttachmentTooLarge()
                     }
                     if (kind == "text") {
-                        val charset = contentType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-                        val text = charset.newDecoder().decode(ByteBuffer.wrap(source.readByteArray()))
-                            .toString().removePrefix("\uFEFF")
+                        val bytes = source.readByteArray()
+                        val windows1251 = charset("windows-1251")
+                        val declared = contentType?.charset()
+                        val selected = when {
+                            bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() &&
+                                bytes[2] == 0xBF.toByte() -> Charsets.UTF_8
+                            encoding == "windows-1251" -> windows1251
+                            else -> declared ?: Charsets.UTF_8
+                        }
+                        val text = try {
+                            selected.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+                        } catch (error: CharacterCodingException) {
+                            if (declared != null || selected != Charsets.UTF_8) throw error
+                            String(bytes, windows1251)
+                        }
                         check('\u0000' !in text)
                         return@use Arguments.createMap().apply {
                             putString("kind", "text")
@@ -217,12 +247,14 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         }
     }
 
-    private fun read(active: OkHttpClient, path: String): String = request(active, path).use {
-        if (!it.isSuccessful) throw MailHttpError(it.code)
-        val body = it.body ?: error("Empty response")
+    private fun read(active: OkHttpClient, path: String): String = request(active, path).use(::readHtml)
+
+    private fun readHtml(response: Response): String {
+        if (!response.isSuccessful) throw MailHttpError(response.code)
+        val body = response.body ?: error("Empty response")
         val source = body.source()
         check(!source.request(MAX_HTML_BYTES + 1))
-        source.readString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
+        return source.readString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
     }
 
     private fun request(active: OkHttpClient, path: String) =

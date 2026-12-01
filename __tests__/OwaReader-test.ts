@@ -1,4 +1,5 @@
-import {parseInbox, parseMessage} from '../src/Mail/OwaReader';
+import {mailPagePath, parseInbox, parseMessage} from '../src/Mail/OwaReader';
+import {isPayslipSender, readPayslipAmount} from '../src/Mail/PayslipMail';
 
 describe('OWA Light reader', () => {
   const mailbox = '<input name="X-OWA-CANARY" value="fixture">' +
@@ -15,6 +16,18 @@ describe('OWA Light reader', () => {
       '<td><a onclick="onClkRdMsg()">Тестовое &amp; письмо</a></td></tr></table>').messages).toEqual([
       {id: 'mock&id', subject: 'Тестовое & письмо', sender: 'Test Sender', unread: true},
     ]);
+  });
+
+  it('uses the server folder path and reads the available page numbers', () => {
+    const listing = parseInbox('<form id="frm"><input type="hidden" name="X-OWA-CANARY" value="fixture">' +
+      '<input type="hidden" name="hidcmdpst" value="">' +
+      '<a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=folder%2B1&amp;slUsng=0" title="Входящие (2)">Входящие</a>' +
+      '<a onclick="return onClkPg(\'1\');">1</a><a onclick="return onClkPg(\'3\');">3</a>' +
+      '<script>var a_sPg = "2";</script></form>');
+    expect(listing.folders).toEqual([{id: 'folder+1', name: 'Входящие', path: '/owa/?ae=Folder&t=IPF.Note&id=folder%2B1&slUsng=0'}]);
+    expect(listing.pagination).toEqual({page: 2, pages: [1, 2, 3], path: listing.folders[0]?.path});
+    expect(mailPagePath(listing.pagination!.path + '&pg=2', 3)).toBe(listing.pagination!.path + '&pg=3');
+    expect(listing.unreadForm?.['X-OWA-CANARY']).toBe('fixture');
   });
 
   it('shows plain text and attachment names without executing mail markup', () => {
@@ -39,5 +52,33 @@ describe('OWA Light reader', () => {
       {name: 'external.pdf'},
       {name: 'other.docx'},
     ]);
+  });
+
+  it('recognizes Exchange attachment labels with direction marks and the stated TXT encoding', () => {
+    const message = parseMessage('<div class="bdy">Файл представлен в кодировке CP 1251.</div>' +
+      '<div id="divAttt"><span id="spnAtmt">' +
+      '<a href="attachment.ashx?attach=11&amp;attcnt=1" title="Расчётный листок.txt&#8206;">Расчёт...txt&#8206; (15 КБ)</a>' +
+      '<a href="attachment.ashx?attach=12">Документ.pdf&#8206; (12 КБ)</a></span></div>');
+    expect(message.attachments).toEqual([
+      {name: 'Расчётный листок.txt', preview: {kind: 'text', path: '/owa/attachment.ashx?attach=11&attcnt=1', encoding: 'windows-1251'}},
+      {name: 'Документ.pdf (12 КБ)', preview: {kind: 'pdf', path: '/owa/attachment.ashx?attach=12'}},
+    ]);
+  });
+});
+
+describe('MPEI payslips', () => {
+  it('recognizes the mailing address, full name and truncated OWA name', () => {
+    expect(isPayslipSender('Автоматизированная система рассылки расчётных листков')).toBe(true);
+    expect(isPayslipSender('МЭИ <payslips@mpei.ru>')).toBe(true);
+    expect(isPayslipSender('Автоматизированн…', 'Расчетный листок за 09 месяц')).toBe(true);
+    expect(isPayslipSender('Студент', 'Расчетный листок за 09 месяц')).toBe(false);
+  });
+
+  it('prefers the bank payout and can subtract accruals and withholdings in cents', () => {
+    const balance = '|Начислено 1 980.20        Удержано 980,30|';
+    expect(readPayslipAmount(balance + '\r\n|К выдаче в банк СТИП 1\u00a0234,56|')).toBe(123456);
+    expect(readPayslipAmount(balance)).toBe(99990);
+    expect(readPayslipAmount('|К выдаче      0.00|')).toBe(0);
+    expect(readPayslipAmount('|Начислено    15.00|')).toBeUndefined();
   });
 });
