@@ -30,7 +30,7 @@ const App: React.FC = () =>{
   const {colors} = useTheme<CustomTheme>()
   const [loggedIn, setLoggedIn] = useState<LoginState>(BARSAPI.LoginState)
   const legacyMail = useSelector((state: RootState) =>
-    state.Mail.status === 'LOADED' && state.Mail.data?.mode === 'legacy');
+    (state.Mail.status === 'LOADED' || BARSAPI.TestMode) && state.Mail.data?.mode === 'legacy');
   useIOSScheduleWidgetSync(loggedIn);
   useAndroidScheduleWidgetSync(loggedIn);
   React.useEffect(() => {

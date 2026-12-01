@@ -32,6 +32,8 @@ jest.mock('../src/Screens/CommonComponents/AnimatedActionButton', () => 'Animate
 jest.mock('../src/Ads/InlineBannerAd', () => 'InlineBannerAd');
 jest.mock('../src/Ads/StickyBannerSlot', () => 'StickyBannerSlot');
 jest.mock('react-native-webview', () => ({WebView: 'WebView'}));
+jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView'}));
+jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}));
 jest.mock('react-native-paper', () => ({
   Button: 'PaperButton',
   TextInput: 'PaperInput',
@@ -63,6 +65,8 @@ describe('mail entry', () => {
       tree.root.findByProps({label: 'Пароль'}).props.onChangeText('test-only');
     });
     expect(tree.root.findByProps({label: 'Пароль'}).props.secureTextEntry).toBe(true);
+    expect(tree.root.findByProps({label: 'Логин'}).props.textColor).toBe('#ffffff');
+    expect(tree.root.findByProps({label: 'Пароль'}).props.theme.colors.onSurfaceVariant).toBe('#ffffff');
     const submit = tree.root.findByProps({title: 'Войти'});
     expect(submit.props.disabled).toBe(false);
     await ReactTestRenderer.act(() => submit.props.onPress());
