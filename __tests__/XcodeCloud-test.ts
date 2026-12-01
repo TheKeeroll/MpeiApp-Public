@@ -168,6 +168,20 @@ test('archive metadata verifies both targets, marketing/build numbers and the mi
   expect(() => cloud.validateArchiveMetadata(app, {...widget, CFBundleIdentifier: 'ru.NoobDragons.MpeiApp.ScheduleWidget'}, version, '122')).toThrow('bundle identifier');
 });
 
+test('archive verification rejects strong imports of iOS 18-only C++ exception symbols', () => {
+  const executable = join(root, 'MpeiApp.app', 'MpeiApp');
+  const symbols = [
+    '                 (undefined) external ___cxa_init_primary_exception (from libc++)',
+    '                 (undefined) external __ZNSt13exception_ptr31__from_native_exception_pointerEPv (from libc++)',
+  ];
+  const run = jest.fn(() => symbols.join('\n'));
+  expect(() => cloud.verifyCppExceptionImports(executable, run)).toThrow('imports libc++ symbols requiring iOS 18');
+  expect(run).toHaveBeenCalledWith('/usr/bin/xcrun', ['nm', '-arch', 'arm64', '-m', '-u', executable],
+    expect.objectContaining({encoding: 'utf8'}));
+  expect(() => cloud.verifyCppExceptionImports(executable, () => symbols[0]!.replace('external', 'weak external'))).not.toThrow();
+  expect(() => cloud.verifyCppExceptionImports(executable, () => '                 (undefined) external ___cxa_throw')).not.toThrow();
+});
+
 test.each([
   undefined,
   {...sceneManifest, UIApplicationSupportsMultipleScenes: true},
