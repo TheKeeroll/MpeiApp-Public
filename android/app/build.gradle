@@ -117,8 +117,8 @@ android {
         applicationId "com.mpeiapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 83
-        versionName "2.6.1"
+        versionCode 84
+        versionName "2.7.0"
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
         }
