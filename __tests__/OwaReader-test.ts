@@ -30,6 +30,19 @@ describe('OWA Light reader', () => {
     expect(listing.unreadForm?.['X-OWA-CANARY']).toBe('fixture');
   });
 
+  it('uses the sidebar unread and total draft counts from OWA even when there are no rows', () => {
+    const listing = parseInbox('<input name="X-OWA-CANARY" value="fixture">' +
+      '<table><tr><td class="fld sl bld"><a name="lnkFldr" href="?id=inbox">Входящие</a>' +
+      '<span class="unrd">(23)</span></td></tr>' +
+      '<tr><td class="fld bld"><a name="lnkFldr" href="?id=drafts">Черновики</a>' +
+      '<span class="itm">[6]</span></td></tr></table>');
+    expect(listing.messages).toEqual([]);
+    expect(listing.folders).toEqual([{id: 'inbox', name: 'Входящие', count: 23}, {id: 'drafts', name: 'Черновики', count: 6}]);
+    const emptyDrafts = parseInbox('<input name="X-OWA-CANARY" value="fixture">' +
+      '<table><tr><td class="fld"><a name="lnkFldr" href="?id=drafts">Drafts</a></td></tr></table>');
+    expect(emptyDrafts.folders[0]?.count).toBe(0);
+  });
+
   it('shows plain text and attachment names without executing mail markup', () => {
     expect(parseMessage('<div class="sub">Тест</div><div class="rwRRO">Отправитель</div>' +
       '<div class="bdy">Текст письма<script>secret()</script><iframe>hidden</iframe></div>' +

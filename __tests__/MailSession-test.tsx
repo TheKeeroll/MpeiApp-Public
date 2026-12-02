@@ -8,7 +8,10 @@ jest.mock('../src/Common/Globals', () => ({
 }));
 
 const opened = '<input name="X-OWA-CANARY"><a name="lnkFldr" href="?id=test-folder">Входящие</a>';
+let storedPreference: string | null = null;
 const transport = {
+  loadSignInPreference: jest.fn(async () => storedPreference),
+  saveSignInPreference: jest.fn(async (value: string) => {storedPreference = value;}),
   open: jest.fn(async (_form: string) => opened),
   get: jest.fn(async (_path: string) => opened),
   markUnread: jest.fn(async (_path: string, _form: string) => opened),
@@ -32,7 +35,10 @@ describe('mail account selection', () => {
   const view = (barsLoggedIn: boolean) =>
     <MailSessionProvider barsLoggedIn={barsLoggedIn} legacy={false}><Observer/></MailSessionProvider>;
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    storedPreference = null;
+    jest.clearAllMocks();
+  });
   afterEach(async () => await ReactTestRenderer.act(() => root?.unmount()));
 
   it('keeps a manually selected account when BARS signs in and waits after explicit mail logout', async () => {
@@ -60,6 +66,23 @@ describe('mail account selection', () => {
     await ReactTestRenderer.act(() => root.update(view(false)));
     expect(session.login).toBeUndefined();
     expect(transport.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores a successful manual sign-in before BARS and keeps an explicit logout after restart', async () => {
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'manual-fixture', password: 'fixture'}));
+    expect(transport.saveSignInPreference).toHaveBeenCalledWith(JSON.stringify({mode: 'manual', login: 'manual-fixture', password: 'fixture'}));
+    await ReactTestRenderer.act(async () => root.unmount());
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(true));});
+    expect(session.login).toBe('manual-fixture');
+    expect(transport.open).toHaveBeenCalledTimes(2);
+    expect(transport.saveSignInPreference).toHaveBeenCalledTimes(1);
+    await ReactTestRenderer.act(async () => await session.signOut());
+    expect(JSON.parse(storedPreference!)).toEqual({mode: 'signedOut'});
+    await ReactTestRenderer.act(async () => root.unmount());
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(true));});
+    expect(session.login).toBeUndefined();
+    expect(transport.open).toHaveBeenCalledTimes(2);
   });
 
   it('navigates with the OWA page links and preserves unread status when showing a payslip in the list', async () => {

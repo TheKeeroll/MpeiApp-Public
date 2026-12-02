@@ -2,6 +2,9 @@ package com.mpeiapp
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
 import android.util.Log
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
@@ -21,12 +24,18 @@ import okhttp3.Response
 import okio.buffer
 import okio.sink
 import java.io.File
+import java.io.FileNotFoundException
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
+import java.security.KeyStore
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MailTransportPackage : ReactPackage {
     override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
@@ -39,11 +48,60 @@ class MailTransportPackage : ReactPackage {
 private class MailTransport(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val executor = Executors.newSingleThreadExecutor()
     private val previewDirectory = File(context.cacheDir, "mail-preview")
+    private val savedSignIn = AtomicFile(File(context.noBackupFilesDir, "mail-sign-in"))
     private var session: OkHttpClient? = null
     private var pdfFile: File? = null
     private var pdfPageFile: File? = null
 
     override fun getName() = "MpeiMailTransport"
+
+    @ReactMethod
+    fun loadSignInPreference(promise: Promise) = executor.execute {
+        try {
+            val encrypted = savedSignIn.readFully()
+            require(encrypted.size > SIGN_IN_IV_BYTES)
+            val key = keyStore().getKey(SIGN_IN_KEY, null) as SecretKey
+            val cipher = Cipher.getInstance(SIGN_IN_CIPHER)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, encrypted, 0, SIGN_IN_IV_BYTES))
+            promise.resolve(cipher.doFinal(encrypted, SIGN_IN_IV_BYTES, encrypted.size - SIGN_IN_IV_BYTES).toString(Charsets.UTF_8))
+        } catch (_: FileNotFoundException) {
+            promise.resolve(null)
+        } catch (_: Exception) {
+            promise.reject("MAIL_STORAGE", "Could not restore the mail sign-in preference")
+        }
+    }
+
+    @ReactMethod
+    fun saveSignInPreference(value: String, promise: Promise) = executor.execute {
+        try {
+            val key = keyStore().getKey(SIGN_IN_KEY, null) as? SecretKey ?: KeyGenerator
+                .getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+                .apply {
+                    init(KeyGenParameterSpec.Builder(SIGN_IN_KEY, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .build())
+                }.generateKey()
+            val cipher = Cipher.getInstance(SIGN_IN_CIPHER)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            require(cipher.iv.size == SIGN_IN_IV_BYTES)
+            val encrypted = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            val output = savedSignIn.startWrite()
+            try {
+                output.write(encrypted)
+                savedSignIn.finishWrite(output)
+            } catch (error: Exception) {
+                savedSignIn.failWrite(output)
+                throw error
+            }
+            check(savedSignIn.readFully().contentEquals(encrypted))
+            promise.resolve(null)
+        } catch (_: Exception) {
+            promise.reject("MAIL_STORAGE", "Could not save the mail sign-in preference")
+        }
+    }
+
+    private fun keyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     @ReactMethod
     fun open(form: String, promise: Promise) = executor.execute {
@@ -291,6 +349,9 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     companion object {
         private const val ORIGIN = "https://mail.mpei.ru"
         private const val LOGON_PAGE = "$ORIGIN/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2"
+        private const val SIGN_IN_KEY = "com.mpeiapp.mail.sign-in"
+        private const val SIGN_IN_CIPHER = "AES/GCM/NoPadding"
+        private const val SIGN_IN_IV_BYTES = 12
         private val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=UTF-8".toMediaType()
         private const val MAX_HTML_BYTES = 2L * 1024 * 1024
         private const val MAX_ATTACHMENT_BYTES = 12L * 1024 * 1024

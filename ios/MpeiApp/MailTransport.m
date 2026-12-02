@@ -1,6 +1,7 @@
 #import <React/RCTBridgeModule.h>
 #import <CoreFoundation/CFStringEncodingExt.h>
 #import <ImageIO/ImageIO.h>
+#import <Security/Security.h>
 #include <string.h>
 
 static const NSUInteger MailAttachmentLimit = 12 * 1024 * 1024;
@@ -27,6 +28,51 @@ RCT_EXPORT_MODULE(MpeiMailTransport)
     queue = dispatch_queue_create("com.mpeiapp.mail", DISPATCH_QUEUE_SERIAL);
   });
   return queue;
+}
+
+static NSDictionary *MailSignInKey(void)
+{
+  return @{
+    (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+    (__bridge id)kSecAttrService: @"ru.NoobDragons.MpeiApp.mail",
+    (__bridge id)kSecAttrAccount: @"sign-in",
+  };
+}
+
+RCT_EXPORT_METHOD(loadSignInPreference:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  NSMutableDictionary *query = [MailSignInKey() mutableCopy];
+  query[(__bridge id)kSecReturnData] = @YES;
+  CFTypeRef result = NULL;
+  OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+  NSData *data = CFBridgingRelease(result);
+  NSString *value = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+  if (status == errSecItemNotFound) resolve(nil);
+  else if (status == errSecSuccess && value) resolve(value);
+  else reject(@"MAIL_STORAGE", @"Could not restore the mail sign-in preference", nil);
+}
+
+RCT_EXPORT_METHOD(saveSignInPreference:(NSString *)value
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  NSDictionary *key = MailSignInKey();
+  NSData *data = [value dataUsingEncoding:NSUTF8StringEncoding];
+  if (!data) {
+    reject(@"MAIL_STORAGE", @"Invalid mail sign-in preference", nil);
+    return;
+  }
+  NSDictionary *attributes = @{
+    (__bridge id)kSecValueData: data,
+    (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+  };
+  OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)key, (__bridge CFDictionaryRef)attributes);
+  if (status == errSecItemNotFound) {
+    NSMutableDictionary *item = [key mutableCopy];
+    [item addEntriesFromDictionary:attributes];
+    status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
+  }
+  if (status == errSecSuccess) resolve(nil);
+  else reject(@"MAIL_STORAGE", @"Could not save the mail sign-in preference", nil);
 }
 
 - (void)URLSession:(NSURLSession *)session
