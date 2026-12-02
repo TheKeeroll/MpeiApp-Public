@@ -18,8 +18,9 @@ import {isPrometheusSender, readPrometheusCredentials} from '../../Mail/Promethe
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
 import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
+import MailCompose, {type MailReply} from './MailCompose';
 import MailInbox, {PrometheusActions, type CredentialField} from './MailInbox';
-import {accentForeground, fileIcon, MailButton, MailCounter, MailIcon} from './MailControls';
+import {accentForeground, fileIcon, MailButton, MailCounter, MailIcon, mailInputTheme} from './MailControls';
 
 type OpenAttachment = {name: string; content: MailPreview; page: number};
 type OpenMessage = {row: MailSummary; detail: MailMessage; prometheus?: MailRowDetails['prometheus']};
@@ -38,11 +39,7 @@ function MailEntry({navigation, focused, error, openWebMail}: {
   const [expanded, setExpanded] = React.useState(false);
   const [login, setLogin] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const inputTheme = {
-    roundness: 12,
-    colors: {primary: colors.textUnderline, background: colors.surface, onSurface: colors.text,
-      onSurfaceVariant: withOpacity(colors.text, 80), outline: withOpacity(colors.text, 42)},
-  };
+  const inputTheme = mailInputTheme(colors);
   const submit = () => {
     void session.signIn({login, password});
     setPassword('');
@@ -100,6 +97,7 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   const session = useMailSession();
   const [message, setMessage] = React.useState<OpenMessage>();
   const [attachment, setAttachment] = React.useState<OpenAttachment>();
+  const [compose, setCompose] = React.useState<{reply?: MailReply}>();
   const [opening, setOpening] = React.useState(false);
   const [error, setError] = React.useState('');
   const [feedback, setFeedback] = React.useState('');
@@ -143,6 +141,7 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   React.useEffect(() => {
     setMessage(undefined);
     setAttachment(undefined);
+    setCompose(undefined);
     setDetails(new Map());
     setError('');
     setFeedback('');
@@ -243,7 +242,7 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   };
 
   const notice = error || session.error;
-  const mainInbox = !attachment && !message;
+  const mainInbox = !attachment && !message && !compose;
   const detail = message?.detail;
   const preview = attachment?.content;
   return (
@@ -260,7 +259,7 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
         <View style={mainInbox ? styles.screen : styles.hidden}>
           <MailInbox active={focused && mainInbox} opening={opening} details={details} rememberDetails={rememberDetails}
             openMessage={row => void openMessage(row)} inspect={row => void inspect(row)} copy={(row, field) => void inspect(row, field)}
-            openPrometheus={openPrometheus} logout={() => void session.signOut()}/>
+            openPrometheus={openPrometheus} compose={() => {setError(''); setCompose({});}} logout={() => void session.signOut()}/>
         </View>
         {attachment && preview ? <>
           <View style={styles.previewHeader}>
@@ -300,8 +299,13 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
           <ScrollView contentContainerStyle={styles.content}>
             <View style={styles.detailActions}>
               <MailButton label="К списку писем" icon="arrow-left" quiet disabled={opening} onPress={closeMessage}/>
+              <MailButton label="Ответить" icon="reply-outline" disabled={opening || session.busy} onPress={() => {
+                setError('');
+                setCompose({reply: {id: message.row.id, sender: detail.sender || message.row.sender || 'Отправитель',
+                  subject: detail.subject || message.row.subject || 'Без темы'}});
+              }}/>
               {session.canMarkUnread && <MailButton label="Пометить непрочитанным" icon="email-mark-as-unread" quiet iconOnly
-                disabled={opening} onPress={() => void markUnread()}/>}
+                disabled={opening || session.busy} onPress={() => void markUnread()}/>}
             </View>
             <View style={[styles.card, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 18)}]}>
               <Text accessibilityRole="header" style={[styles.heading, {color: colors.text}]}>
@@ -327,9 +331,14 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
                 <MailButton label="Вложения в веб-почте" icon="open-in-new" quiet onPress={() => openWebMail()}/>
               </View>
             )}
-            {focused && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailMessage}/>}
+            {focused && !compose && <InlineBannerAd placement={YANDEX_INLINE_AD_PLACEMENTS.mailMessage}/>}
           </ScrollView>
         ) : null}
+        {compose && <MailCompose reply={compose.reply} onClose={() => setCompose(undefined)} onSent={() => {
+          setCompose(undefined);
+          setFeedback('Письмо отправлено.');
+          if (session.folderId) void session.refresh();
+        }}/>}
         {!!feedback && !notice && <View pointerEvents="none" style={[styles.feedback, {backgroundColor: colors.surface,
           borderColor: withOpacity(colors.text, 30)}]}>
           <Text accessibilityLiveRegion="polite" style={[styles.statusText, {color: colors.text}]}>{feedback}</Text>

@@ -8,6 +8,7 @@ static const NSUInteger MailAttachmentLimit = 12 * 1024 * 1024;
 static const NSUInteger MailTextLimit = 256 * 1024;
 static NSString *const MailOrigin = @"https://mail.mpei.ru";
 static NSString *const MailLogonPage = @"https://mail.mpei.ru/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2";
+static NSString *const MailSendPath = @"/owa/?ae=PreFormAction&t=IPM.Note&a=Send";
 
 @interface MailTransport : NSObject <RCTBridgeModule, NSURLSessionDownloadDelegate>
 @property(nonatomic, strong) NSURLSession *session;
@@ -89,6 +90,33 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
   NSURL *url = [NSURL URLWithString:[MailOrigin stringByAppendingString:path]];
   if (!url || ![url.host isEqualToString:@"mail.mpei.ru"]) return nil;
   return [NSURLRequest requestWithURL:url];
+}
+
+- (NSMutableURLRequest *)postForm:(NSString *)form path:(NSString *)path referer:(NSString *)referer
+{
+  NSMutableURLRequest *request = [[self requestForPath:path] mutableCopy];
+  if (!request) return nil;
+  for (NSHTTPCookie *cookie in [self.session.configuration.HTTPCookieStorage cookiesForURL:request.URL]) {
+    if (![cookie.name isEqualToString:@"UserContext"]) continue;
+    // OWA Light uses UserContext for hidcanary and preserves the separate X-OWA-CANARY form field.
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
+    NSString *encoded = [cookie.value stringByAddingPercentEncodingWithAllowedCharacters:allowed];
+    NSMutableArray<NSString *> *fields = [[form componentsSeparatedByString:@"&"] mutableCopy];
+    for (NSUInteger index = 0; index < fields.count; index++) {
+      if ([fields[index] hasPrefix:@"hidcanary="] && encoded) {
+        fields[index] = [@"hidcanary=" stringByAppendingString:encoded];
+        form = [fields componentsJoinedByString:@"&"];
+        break;
+      }
+    }
+    break;
+  }
+  request.HTTPMethod = @"POST";
+  request.HTTPBody = [form dataUsingEncoding:NSUTF8StringEncoding];
+  [request setValue:@"application/x-www-form-urlencoded; charset=UTF-8" forHTTPHeaderField:@"Content-Type"];
+  [request setValue:MailOrigin forHTTPHeaderField:@"Origin"];
+  [request setValue:[MailOrigin stringByAppendingString:referer] forHTTPHeaderField:@"Referer"];
+  return request;
 }
 
 - (NSURL *)redirectTarget:(NSHTTPURLResponse *)response
@@ -349,16 +377,15 @@ RCT_EXPORT_METHOD(markUnread:(NSString *)path form:(NSString *)form
                   resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
   NSURLSession *session = self.session;
-  NSMutableURLRequest *request = [[self requestForPath:path] mutableCopy];
-  if (!session || !request || ![path hasPrefix:@"/owa/?ae=Folder&"]) {
+  if (!session || ![path hasPrefix:@"/owa/?ae=Folder&"]) {
     reject(@"MAIL_REQUEST", @"Invalid mail request", nil);
     return;
   }
-  request.HTTPMethod = @"POST";
-  request.HTTPBody = [form dataUsingEncoding:NSUTF8StringEncoding];
-  [request setValue:@"application/x-www-form-urlencoded; charset=UTF-8" forHTTPHeaderField:@"Content-Type"];
-  [request setValue:MailOrigin forHTTPHeaderField:@"Origin"];
-  [request setValue:request.URL.absoluteString forHTTPHeaderField:@"Referer"];
+  NSURLRequest *request = [self postForm:form path:path referer:path];
+  if (!request) {
+    reject(@"MAIL_REQUEST", @"Invalid mail request", nil);
+    return;
+  }
   [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
     dispatch_async(self.methodQueue, ^{
       if (self.session != session || error || ![response isKindOfClass:NSHTTPURLResponse.class]) {
@@ -376,6 +403,52 @@ RCT_EXPORT_METHOD(markUnread:(NSString *)path form:(NSString *)form
       else reject(@"MAIL_RESPONSE", @"Invalid mail response", nil);
     });
   }] resume];
+}
+
+- (void)messageAction:(NSURLRequest *)request resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  NSURLSession *session = self.session;
+  if (!session || !request) {
+    reject(@"MAIL_REQUEST", @"Invalid mail request", nil);
+    return;
+  }
+  [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    dispatch_async(self.methodQueue, ^{
+      if (self.session != session || error || ![response isKindOfClass:NSHTTPURLResponse.class]) {
+        reject(@"MAIL_NETWORK", @"Mail server unavailable", nil);
+        return;
+      }
+      NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+      if ([self requiresSignIn:http]) {
+        reject(@"MAIL_HTTP_401", @"The mail session has expired", nil);
+        return;
+      }
+      NSURL *target = [self redirectTarget:http];
+      if (target) {
+        resolve(@{@"redirect": target.absoluteString});
+        return;
+      }
+      NSString *html = http.statusCode == 200 && data.length <= 2 * 1024 * 1024
+        ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+      if (html) resolve(@{@"html": html});
+      else reject(@"MAIL_RESPONSE", @"Invalid mail response", nil);
+    });
+  }] resume];
+}
+
+RCT_EXPORT_METHOD(sendMessage:(NSString *)form resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  [self messageAction:[self postForm:form path:MailSendPath referer:@"/owa/"] resolve:resolve reject:reject];
+}
+
+RCT_EXPORT_METHOD(prepareReply:(NSString *)path resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  if ([path rangeOfString:@"^/owa/\\?ae=PreFormAction&t=IPM\\.Note&a=Reply&id=[a-zA-Z0-9._~%!-]+$"
+                   options:NSRegularExpressionSearch].location == NSNotFound) {
+    reject(@"MAIL_REQUEST", @"Invalid reply request", nil);
+    return;
+  }
+  [self messageAction:[self requestForPath:path] resolve:resolve reject:reject];
 }
 
 RCT_EXPORT_METHOD(close:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
