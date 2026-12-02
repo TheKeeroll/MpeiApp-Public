@@ -5,7 +5,7 @@ import {useTheme} from 'react-native-paper';
 import {YANDEX_STICKY_AD_PLACEMENTS} from '../../Ads/AdPlacements';
 import StickyBannerSlot from '../../Ads/StickyBannerSlot';
 import {useMailSession, type MailRowDetails} from '../../Mail/MailSession';
-import {isInboxFolder, type MailSummary} from '../../Mail/OwaReader';
+import {isDraftsFolder, isInboxFolder, type MailFolder, type MailSummary} from '../../Mail/OwaReader';
 import {isPayslipSender} from '../../Mail/PayslipMail';
 import {isPrometheusSender} from '../../Mail/PrometheusMail';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
@@ -18,10 +18,13 @@ const folderIcon = (name: string): MailIconName => {
   if (isInboxFolder(name)) return 'inbox-arrow-down-outline';
   if (/отправ|sent/i.test(name)) return 'send-outline';
   if (/удал|deleted/i.test(name)) return 'delete-outline';
-  if (/чернов|draft/i.test(name)) return 'file-document-edit-outline';
+  if (isDraftsFolder(name)) return 'file-document-edit-outline';
   if (/нежел|спам|junk|spam/i.test(name)) return 'email-alert-outline';
   return 'folder-outline';
 };
+
+const folderCounter = (folder?: MailFolder) => folder?.count === undefined ? undefined
+  : {value: folder.count, unread: isInboxFolder(folder.name)};
 
 const payoutNumber = new Intl.NumberFormat('ru-RU', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
@@ -99,8 +102,8 @@ function MailRow({row, details, disabled, animate, onOpen, onInspect, onCopy, on
         {details?.payout !== undefined ? (
           <View accessible accessibilityLabel={`К выплате ${payoutNumber.format(details.payout / 100)} руб.`}
             testID="mail-payout" style={[styles.payout, {backgroundColor: colors.accent}]}>
-            <RubleIcon name="rouble" color={accentInk} size={16} accessible={false}/>
             <Text style={[styles.payoutText, {color: accentInk}]}>{payoutNumber.format(details.payout / 100)}</Text>
+            <RubleIcon name="rouble" color={accentInk} size={16} accessible={false}/>
           </View>
         ) : <MailButton label={details ? 'Открыть расчётный листок' : 'Показать сумму'}
           icon="currency-rub" disabled={disabled} onPress={details ? onOpen : onInspect}/>}
@@ -149,7 +152,8 @@ export default function MailInbox({active, opening, details, rememberDetails, op
   }, [active, busy, details, enrichRow, messages, opening, rememberDetails, visible]);
 
   const disabled = busy || opening;
-  const folderName = folders.find(folder => folder.id === folderId)?.name ?? 'Входящие';
+  const currentFolder = folders.find(folder => folderId ? folder.id === folderId : isInboxFolder(folder.name));
+  const folderName = currentFolder?.name ?? 'Входящие';
   const page = pagination?.page ?? 1;
   const pages = pagination?.pages ?? [page];
   const pageCount = pages[pages.length - 1];
@@ -164,7 +168,7 @@ export default function MailInbox({active, opening, details, rememberDetails, op
           <MailButton label="Выйти из почты" icon="logout" quiet disabled={disabled} onPress={logout}/>
         </View>
         <View style={styles.toolbarRow}>
-          <MailButton label={folderName} icon={folderIcon(folderName)} endIcon="chevron-down"
+          <MailButton label={folderName} icon={folderIcon(folderName)} endIcon="chevron-down" counter={folderCounter(currentFolder)}
             expanded={modalOpen} disabled={disabled || !folders.length} style={styles.folder}
             onPress={() => setFoldersOpen(true)}/>
           {pages.length > 1 && <View style={[styles.pageControl, {backgroundColor: colors.surface}]}>
@@ -200,7 +204,7 @@ export default function MailInbox({active, opening, details, rememberDetails, op
             <ScrollView contentContainerStyle={styles.folderOptions}>
               {folders.map(folder => {
                 const selected = folderId ? folder.id === folderId : isInboxFolder(folder.name);
-                return <MailButton key={folder.id} label={folder.name} icon={folderIcon(folder.name)} selected={selected}
+                return <MailButton key={folder.id} label={folder.name} icon={folderIcon(folder.name)} selected={selected} counter={folderCounter(folder)}
                   disabled={!folder.path} endIcon={selected ? 'check' : 'chevron-right'} onPress={() => {
                     setFoldersOpen(false);
                     if (!selected) void selectFolder(folder.id);

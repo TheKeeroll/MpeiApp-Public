@@ -2,7 +2,7 @@ import React from 'react';
 import {Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle} from 'react-native';
 import Icon from '@react-native-vector-icons/material-design-icons/static';
 import {useTheme} from 'react-native-paper';
-import {mailFileExtension} from '../../Mail/OwaReader';
+import {mailFileExtension, parseMailCount} from '../../Mail/OwaReader';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 
 export type MailIconName = React.ComponentProps<typeof Icon>['name'];
@@ -10,7 +10,18 @@ export type MailIconName = React.ComponentProps<typeof Icon>['name'];
 export const MailIcon = ({name, color, size = 22}: {name: MailIconName; color: string; size?: number}) =>
   <Icon name={name} color={color} size={size} accessible={false} importantForAccessibility="no"/>;
 
-export function MailButton({label, icon, endIcon, iconOnly, quiet, selected, expanded, disabled, style, onPress}: {
+type MailCounterProps = {value: string | number; unread: boolean};
+
+export function MailCounter({value, unread}: MailCounterProps) {
+  const {colors} = useTheme<CustomTheme>();
+  const count = typeof value === 'string' ? parseMailCount(value) : value;
+  const color = unread ? count === 0 ? colors.accent : count !== undefined && count <= 4 ? colors.warning : colors.error
+    : colors.textUnderline;
+  return <Text testID={unread ? 'mail-unread-count' : 'mail-draft-count'}
+    style={[styles.counter, {backgroundColor: color, color: accentForeground(color)}]}>{value}</Text>;
+}
+
+export function MailButton({label, icon, endIcon, iconOnly, quiet, selected, expanded, disabled, counter, style, onPress}: {
   label: string;
   icon?: MailIconName;
   endIcon?: MailIconName;
@@ -19,6 +30,7 @@ export function MailButton({label, icon, endIcon, iconOnly, quiet, selected, exp
   selected?: boolean;
   expanded?: boolean;
   disabled?: boolean;
+  counter?: MailCounterProps;
   style?: StyleProp<ViewStyle>;
   onPress: () => void;
 }) {
@@ -26,13 +38,16 @@ export function MailButton({label, icon, endIcon, iconOnly, quiet, selected, exp
   const foreground = disabled ? withOpacity(colors.text, 52) : colors.text;
   const secondary = disabled ? foreground : colors.textUnderline;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled, selected, expanded}}
+    <Pressable accessibilityRole="button"
+      accessibilityLabel={counter ? `${label}, ${counter.unread ? 'непрочитанных' : 'писем'}: ${counter.value}` : label}
+      accessibilityState={{disabled, selected, expanded}}
       disabled={disabled} onPress={onPress} style={({pressed}) => [styles.button,
         {borderColor: withOpacity(selected ? secondary : colors.text, selected ? 65 : 20),
           backgroundColor: pressed || selected ? withOpacity(secondary, 15) : quiet ? 'transparent' : colors.surface},
         quiet && styles.quiet, iconOnly && styles.iconOnly, style]}>
       {icon && <MailIcon name={icon} color={secondary}/>}
-      {!iconOnly && <Text style={[styles.label, {color: foreground}, endIcon && styles.wideLabel]}>{label}</Text>}
+      {!iconOnly && <Text style={[styles.label, {color: foreground}, (endIcon || counter) && styles.wideLabel]}>{label}</Text>}
+      {counter && <MailCounter {...counter}/>}
       {endIcon && <MailIcon name={endIcon} color={secondary} size={19}/>}
     </Pressable>
   );
@@ -73,5 +88,7 @@ const styles = StyleSheet.create({
   iconOnly: {minWidth: 46, paddingHorizontal: 8},
   label: {textAlign: 'center', fontSize: 14, fontWeight: '600', flexShrink: 1},
   wideLabel: {flex: 1, textAlign: 'left'},
+  counter: {alignSelf: 'center', minWidth: 24, textAlign: 'center', paddingHorizontal: 7, paddingVertical: 3,
+    borderRadius: 9, overflow: 'hidden', fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums']},
   file: {height: 32, minWidth: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center'},
 });

@@ -8,6 +8,7 @@ import {isPayslipSender, readPayslipAmount} from './PayslipMail';
 import {isPrometheusSender, readPrometheusCredentials} from './PrometheusMail';
 
 type Credentials = {login: string; password: string};
+type SignInPreference = ({mode: 'manual'} & Credentials) | {mode: 'bars' | 'signedOut'};
 type AttachmentRequest = NonNullable<MailAttachment['preview']> | number;
 export type MailPreview =
   | {kind: 'image'; uri: string; width: number; height: number; pageCount?: number}
@@ -15,6 +16,8 @@ export type MailPreview =
   | {kind: 'text'; text: string};
 
 type Transport = {
+  loadSignInPreference?: () => Promise<string | null>;
+  saveSignInPreference?: (value: string) => Promise<void>;
   open: (form: string) => Promise<string>;
   get: (path: string) => Promise<string>;
   close: () => Promise<boolean>;
@@ -56,6 +59,14 @@ const transport: Transport | undefined = NativeModules.MpeiMailTransport;
 const inboxPath = '/owa/';
 const messagePath = (id: string) => inboxPath + '?ae=Item&t=IPM.Note&a=Read&id=' + encodeURIComponent(id);
 
+function readSignInPreference(value: string): SignInPreference {
+  const preference = JSON.parse(value);
+  if (preference?.mode === 'bars' || preference?.mode === 'signedOut') return {mode: preference.mode};
+  if (preference?.mode === 'manual' && typeof preference.login === 'string' && preference.login.trim() &&
+      typeof preference.password === 'string' && preference.password) return preference;
+  throw new Error('Invalid mail sign-in preference');
+}
+
 const fetchPreview = (client: Transport, attachment: NonNullable<MailAttachment['preview']>) =>
   client.previewAttachment(attachment.path, attachment.kind, attachment.encoding ?? null);
 
@@ -85,13 +96,41 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   const generation = React.useRef(0);
   const background = React.useRef<Promise<MailRowDetails | undefined> | undefined>(undefined);
   const previousAttempt = React.useRef<string | undefined>(undefined);
+  const preference = React.useRef<SignInPreference>({mode: 'bars'});
+  const triedManualRestore = React.useRef(false);
+  const [preferenceReady, setPreferenceReady] = React.useState(!transport?.loadSignInPreference);
 
-  const closeSession = React.useCallback(async () => {
+  React.useEffect(() => {
+    if (!transport?.loadSignInPreference) return;
+    let cancelled = false;
+    transport.loadSignInPreference().then(value => {
+      if (!cancelled && value) preference.current = readSignInPreference(value);
+    }).catch(() => {
+      if (!cancelled) {
+        preference.current = {mode: 'signedOut'};
+        setState({...empty, error: 'Не удалось восстановить сохранённый вход. Войдите в почту ещё раз.'});
+      }
+    }).finally(() => {
+      if (!cancelled) setPreferenceReady(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const closeSession = React.useCallback(async (explicit = false) => {
     const request = ++generation.current;
     active.current = undefined;
     busy.current = true;
     setState({...empty, busy: true});
     let confirmed = true;
+    let saved = true;
+    if (explicit) {
+      preference.current = {mode: 'signedOut'};
+      try {
+        await transport?.saveSignInPreference?.(JSON.stringify(preference.current));
+      } catch {
+        saved = false;
+      }
+    }
     try {
       await background.current?.catch(() => undefined);
       if (transport) confirmed = await transport.close();
@@ -100,19 +139,18 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     } finally {
       if (request === generation.current) {
         busy.current = false;
-        setState(confirmed ? empty : {...empty, error: 'Сеанс закрыт в приложении. Сервер не подтвердил выход.'});
+        const error = !saved ? 'Сеанс закрыт, но не удалось удалить сохранённые данные входа.'
+          : !confirmed ? 'Сеанс закрыт в приложении. Сервер не подтвердил выход.' : undefined;
+        setState({...empty, error});
       }
     }
   }, []);
 
-  const signOut = async () => {
-    if (barsLoggedIn) previousAttempt.current = BARSAPI.GetCreds().login;
-    await closeSession();
-  };
+  const signOut = () => closeSession(true);
 
   const signIn = React.useCallback(async ({login, password}: Credentials, fromBars = false) => {
     login = login.trim();
-    if (busy.current || active.current || !login || !password) return;
+    if (!preferenceReady || busy.current || active.current || !login || !password) return;
     const request = ++generation.current;
     active.current = fromBars ? 'bars' : 'manual';
     busy.current = true;
@@ -131,7 +169,20 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
         chkBsc: '1',
       });
       const listing = parseInbox(await transport.open(form.toString()));
-      if (request === generation.current) setState({login, ...listing, busy: false});
+      if (request !== generation.current) return;
+      const previous = preference.current;
+      const next: SignInPreference = fromBars ? {mode: 'bars'} : {mode: 'manual', login, password};
+      preference.current = next;
+      let error: string | undefined;
+      if (previous.mode !== next.mode || (previous.mode === 'manual' &&
+          (previous.login !== login || previous.password !== password))) {
+        try {
+          await transport.saveSignInPreference?.(JSON.stringify(next));
+        } catch {
+          error = 'Вход выполнен, но сохранить данные для следующего запуска не удалось.';
+        }
+      }
+      if (request === generation.current) setState({login, ...listing, busy: false, error});
     } catch (error) {
       if (request === generation.current) {
         await transport?.close().catch(() => {});
@@ -147,20 +198,29 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     } finally {
       if (request === generation.current) busy.current = false;
     }
-  }, []);
+  }, [preferenceReady]);
 
   React.useEffect(() => {
     if (!barsLoggedIn) {
       previousAttempt.current = undefined;
-      if (active.current === 'bars') void closeSession();
+      if (active.current === 'bars') {
+        void closeSession();
+        return;
+      }
+    }
+    if (!preferenceReady || busy.current || active.current) return;
+    const saved = preference.current;
+    if (saved.mode === 'manual' && !triedManualRestore.current) {
+      triedManualRestore.current = true;
+      void signIn(saved);
       return;
     }
+    if (saved.mode !== 'bars' || !barsLoggedIn || legacy) return;
     const credentials = BARSAPI.GetCreds();
-    if (legacy || busy.current || active.current || previousAttempt.current === credentials.login ||
-        !credentials.login || !credentials.password) return;
+    if (previousAttempt.current === credentials.login || !credentials.login || !credentials.password) return;
     previousAttempt.current = credentials.login;
     void signIn(credentials, true);
-  }, [barsLoggedIn, closeSession, legacy, signIn, state.busy]);
+  }, [barsLoggedIn, closeSession, legacy, preferenceReady, signIn, state.busy]);
 
   const runForeground = async <T,>(task: (client: Transport, request: number) => Promise<T>): Promise<T> => {
     if (!transport || !active.current || busy.current) throw new Error('Mail session unavailable');
@@ -210,12 +270,18 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   const setUnread = (id: string, unread: boolean) => setState(current => ({...current,
     messages: current.messages.map(row => row.id === id ? {...row, unread} : row)}));
 
-  const read = (id: string) => runForeground(async (client, request) => {
-    const message = parseMessage(await client.get(messagePath(id)));
-    if (request !== generation.current) throw new Error('Mail session closed');
-    setUnread(id, false);
+  const read = async (id: string) => {
+    const updateInboxCount = !state.folderId && state.messages.some(row => row.id === id && row.unread);
+    const message = await runForeground(async (client, request) => {
+      const detail = parseMessage(await client.get(messagePath(id)));
+      if (request !== generation.current) throw new Error('Mail session closed');
+      setUnread(id, false);
+      return detail;
+    });
+    // OWA counts all unread messages, including those outside the current page.
+    if (updateInboxCount) void refresh();
     return message;
-  });
+  };
 
   const canMarkUnread = !!(state.unreadForm && pagination && transport?.markUnread);
   const restoreUnread = async (client: Transport, id: string, request: number) => {
@@ -275,7 +341,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     void transport?.releaseAttachment?.().catch(() => {});
   }, []);
 
-  return <context.Provider value={{...state, barsLoggedIn, canMarkUnread, signIn, signOut, read, markUnread,
+  return <context.Provider value={{...state, busy: state.busy || !preferenceReady, barsLoggedIn, canMarkUnread, signIn, signOut, read, markUnread,
     enrichRow, inspectRow, selectFolder, selectPage, previewAttachment, releaseAttachment, refresh}}>{children}</context.Provider>;
 };
 

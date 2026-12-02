@@ -22,7 +22,8 @@ export type MailAttachment = {
   preview?: {path: string; kind: MailAttachmentKind; encoding?: string};
 };
 
-export type MailFolder = {id: string; name: string; path?: string};
+// For the inbox this is the server's unread count, and for drafts it is the total.
+export type MailFolder = {id: string; name: string; path?: string; count?: number};
 export type MailListing = {
   messages: MailSummary[];
   folders: MailFolder[];
@@ -32,6 +33,14 @@ export type MailListing = {
 
 const cleanLabel = (label: string) => label.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '').replace(/\s+/gu, ' ').trim();
 export const isInboxFolder = (name: string) => /^(входящие|inbox)$/iu.test(name);
+export const isDraftsFolder = (name: string) => /^(черновики|drafts)$/iu.test(name);
+
+export const parseMailCount = (value: string): number | undefined => {
+  const digits = cleanLabel(value).replace(/ /g, '');
+  const match = /^(?:(\d+)|\((\d+)\)|\[(\d+)\])$/u.exec(digits);
+  const number = Number(match?.[1] ?? match?.[2] ?? match?.[3]);
+  return Number.isSafeInteger(number) ? number : undefined;
+};
 
 const folderPath = (href: string): string | undefined => {
   try {
@@ -61,9 +70,12 @@ export const parseInbox = (html: string, path = '/owa/'): MailListing => {
     const href = link.getAttribute('href') ?? '';
     const query = href.split('?')[1];
     const id = query ? new URLSearchParams(query).get('id') : null;
-    const name = (link.getAttribute('title') || link.text).trim().replace(/\s*\(\d+\)$/, '');
+    const name = cleanLabel(link.getAttribute('title') || link.text).replace(/\s*(?:\(\d+\)|\[\d+\])$/u, '');
     const safePath = folderPath(href);
-    if (id && name) folders.set(id, {id, name, ...(safePath && {path: safePath})});
+    const counterClass = isInboxFolder(name) ? 'unrd' : isDraftsFolder(name) ? 'itm' : undefined;
+    const cell = counterClass ? link.closest('td.fld') : null;
+    const count = cell ? parseMailCount(cell.querySelector(`span.${counterClass}`)?.text ?? '0') : undefined;
+    if (id && name) folders.set(id, {id, name, ...(safePath && {path: safePath}), ...(count !== undefined && {count})});
   }
   const messages = new Map<string, MailSummary>();
   for (const input of page.querySelectorAll('input[name="chkmsg"]')) {

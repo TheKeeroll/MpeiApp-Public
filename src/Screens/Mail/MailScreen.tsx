@@ -19,7 +19,7 @@ import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
 import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
 import MailInbox, {PrometheusActions, type CredentialField} from './MailInbox';
-import {accentForeground, fileIcon, MailButton, MailIcon} from './MailControls';
+import {accentForeground, fileIcon, MailButton, MailCounter, MailIcon} from './MailControls';
 
 type OpenAttachment = {name: string; content: MailPreview; page: number};
 type OpenMessage = {row: MailSummary; detail: MailMessage; prometheus?: MailRowDetails['prometheus']};
@@ -58,7 +58,10 @@ function MailEntry({navigation, focused, error, openWebMail}: {
           <Text style={[styles.heading, {color: colors.text}]}>Почта ОСЭП МЭИ</Text>
         </View>
         {legacy ? <>
-          <Text style={[styles.body, {color: colors.text}]}>Непрочитанных писем: {legacy.unreadCount}</Text>
+          <View style={styles.legacyCounter}>
+            <Text style={[styles.body, {color: colors.text}]}>Непрочитанных писем</Text>
+            <MailCounter value={legacy.unreadCount} unread/>
+          </View>
           <Text style={[styles.body, {color: colors.text}]}>
             Ваш ящик ОСЭП МЭИ старого образца и поэтому полноценная работа с ним в приложении в настоящий момент не поддерживается
           </Text>
@@ -342,6 +345,7 @@ const styles = StyleSheet.create({
   content: {width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 16, gap: 12},
   card: {borderRadius: 22, borderWidth: 1, padding: 16, gap: 12},
   entryHeading: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  legacyCounter: {flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8},
   entryIcon: {width: 50, height: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 17},
   heading: {fontSize: 23, fontWeight: '700', flexShrink: 1},
   subheading: {fontSize: 18, fontWeight: '700'},
