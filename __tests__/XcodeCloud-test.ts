@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join, resolve} from 'node:path';
 import {runInNewContext} from 'node:vm';
@@ -180,6 +180,25 @@ test('archive verification rejects strong imports of iOS 18-only C++ exception s
     expect.objectContaining({encoding: 'utf8'}));
   expect(() => cloud.verifyCppExceptionImports(executable, () => symbols[0]!.replace('external', 'weak external'))).not.toThrow();
   expect(() => cloud.verifyCppExceptionImports(executable, () => '                 (undefined) external ___cxa_throw')).not.toThrow();
+});
+
+test('each scoped icon font is registered in the app plist and required in the archive', () => {
+  const {dependencies} = JSON.parse(readFileSync(join(repository, 'package.json'), 'utf8'));
+  const plist = readFileSync(join(repository, 'ios/MpeiApp/Info.plist'), 'utf8');
+  const registered = [...(plist.match(/<key>UIAppFonts<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? '')
+    .matchAll(/<string>([^<]+)<\/string>/g)].map(match => match[1]);
+  const fontFiles = Object.keys(dependencies).filter(name => name.startsWith('@react-native-vector-icons/'))
+    .flatMap(name => readdirSync(join(repository, 'node_modules', name, 'fonts')).filter(file => file.endsWith('.ttf')));
+  expect(fontFiles.length).toBeGreaterThan(0);
+  expect(registered.slice().sort()).toEqual(fontFiles.slice().sort());
+
+  write('package.json', JSON.stringify({dependencies: {'@react-native-vector-icons/feather': '14.0.0'}}));
+  write('node_modules/@react-native-vector-icons/feather/fonts/Feather.ttf', 'source font');
+  const app = join(root, 'MpeiApp.app');
+  expect(() => cloud.verifyIconFonts(root, app, registered)).toThrow('Feather.ttf');
+  write('MpeiApp.app/Feather.ttf', 'bundled font');
+  expect(() => cloud.verifyIconFonts(root, app, [])).toThrow('UIAppFonts');
+  expect(() => cloud.verifyIconFonts(root, app, registered)).not.toThrow();
 });
 
 test.each([

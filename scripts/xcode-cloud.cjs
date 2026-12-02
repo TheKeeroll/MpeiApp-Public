@@ -229,6 +229,17 @@ function verifyCppExceptionImports(executable, run = execFileSync) {
   }
 }
 
+function verifyIconFonts(root, app, registered) {
+  const {dependencies} = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const fontFiles = Object.keys(dependencies)
+    .filter(name => name.startsWith('@react-native-vector-icons/'))
+    .flatMap(name => readdirSync(join(root, 'node_modules', name, 'fonts')).filter(file => file.endsWith('.ttf')));
+  const missing = fontFiles.filter(file => !Array.isArray(registered) || !registered.includes(file) || !existsSync(join(app, file)));
+  if (missing.length) {
+    throw new Error(`The archived app must bundle and register these icon fonts in UIAppFonts: ${missing.join(', ')}.`);
+  }
+}
+
 function verifyArchive(root, env) {
   if (!env.CI_ARCHIVE_PATH) throw new Error('CI_ARCHIVE_PATH is missing after the successful archive action.');
   const applications = join(env.CI_ARCHIVE_PATH, 'Products/Applications');
@@ -238,6 +249,7 @@ function verifyArchive(root, env) {
   const readPlist = path => JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}));
   const appInfo = readPlist(join(app, 'Info.plist'));
   validateArchiveMetadata(appInfo, readPlist(join(app, 'PlugIns/ScheduleWidgetExtension.appex/Info.plist')), releaseVersion(root), env.CI_BUILD_NUMBER);
+  verifyIconFonts(root, app, appInfo.UIAppFonts);
   const {CFBundleExecutable: executable} = appInfo;
   if (typeof executable !== 'string' || !executable || basename(executable) !== executable || executable === '.' || executable === '..') {
     throw new Error('The archived app must identify its executable in Info.plist.');
@@ -277,7 +289,7 @@ if (require.main === module) {
       console.log(`Prepared MpeiApp ${result.version} (${result.build}); app and widget share the Cloud build number.`);
     } else if (command === 'verify-archive') {
       verifyArchive(cloudRoot(process.env), process.env);
-      console.log('Archive versions, shared build number, minimum iOS, single-scene lifecycle and libc++ imports verified.');
+      console.log('Archive versions, shared build number, minimum iOS, single-scene lifecycle, icon fonts and libc++ imports verified.');
     } else throw new Error('Usage: node scripts/xcode-cloud.cjs variables|preflight|prepare|verify-archive');
   } catch (error) {
     console.error(`[Xcode Cloud] ${error.message}`);
@@ -286,4 +298,4 @@ if (require.main === module) {
 }
 
 module.exports = {PLACEMENTS, AD_VARIABLE, configurationVariables, readClientConfiguration, renderClientConfiguration,
-  releaseVersion, validateToolchainLocks, cloudBuildNumber, synchronizeBuildNumber, prepareBuild, validateArchiveMetadata, verifyCppExceptionImports};
+  releaseVersion, validateToolchainLocks, cloudBuildNumber, synchronizeBuildNumber, prepareBuild, validateArchiveMetadata, verifyCppExceptionImports, verifyIconFonts};
