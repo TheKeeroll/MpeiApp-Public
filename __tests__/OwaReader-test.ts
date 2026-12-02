@@ -1,4 +1,6 @@
 import {mailPagePath, parseInbox, parseMessage} from '../src/Mail/OwaReader';
+import {addressFromSender, confirmMailSent, mailActionRedirect, mailReplyPath, mailSendForm,
+  parseMailCorrespondent, parseMailDirectoryAddress} from '../src/Mail/OwaCompose';
 import {isPayslipSender, readPayslipAmount} from '../src/Mail/PayslipMail';
 
 describe('OWA Light reader', () => {
@@ -76,6 +78,43 @@ describe('OWA Light reader', () => {
       {name: 'Расчётный листок.txt', preview: {kind: 'text', path: '/owa/attachment.ashx?attach=11&attcnt=1', encoding: 'windows-1251'}},
       {name: 'Документ.pdf (12 КБ)', preview: {kind: 'pdf', path: '/owa/attachment.ashx?attach=12'}},
     ]);
+  });
+
+  it('submits the OWA composition state and preserves the server recipient and quote on replies', () => {
+    const composer = '<form id="frm"><input type="hidden" name="hidpid" value="EditMessage">' +
+      '<input type="hidden" name="hidcanary" value="fixture-context"><input type="hidden" name="hidcmdpst">' +
+      '<input type="hidden" name="X-OWA-CANARY" value="fixture-token">' +
+      '<input name="txtto"><input name="txtsbj" value="RE: Тема">' +
+      '<textarea name="txtbdy">\n&lt;Строка &amp; цитата&gt;</textarea>';
+    const outgoing = {recipient: 'student@example.test', subject: 'Тест & тема', text: 'Одна\nДве'};
+    expect(Object.fromEntries(new URLSearchParams(mailSendForm(composer + '</form>', outgoing)))).toMatchObject({
+      'X-OWA-CANARY': 'fixture-token', hidcanary: 'fixture-context', hidcmdpst: 'snd', txtto: outgoing.recipient,
+      txtcc: '', txtbcc: '', txtsbj: outgoing.subject, txtbdy: 'Одна\r\nДве',
+    });
+    const reply = {replyTo: 'id+&test', subject: 'Исходная тема', text: 'Ответ'};
+    const replyHtml = composer + '<input type="hidden" name="hidid" value="draft-id">' +
+      '<input type="hidden" name="hidchk" value="draft-check"><div id="divTo"><a>Известный адресат</a></div></form>';
+    expect(mailReplyPath(reply.replyTo)).toBe('/owa/?ae=PreFormAction&t=IPM.Note&a=Reply&id=id%2B%26test');
+    expect(Object.fromEntries(new URLSearchParams(mailSendForm(replyHtml, reply)))).toMatchObject({
+      hidid: 'draft-id', hidchk: 'draft-check', txtto: '', txtsbj: 'RE: Тема', txtbdy: 'Ответ\r\n\r\n<Строка & цитата>',
+    });
+    expect(new URLSearchParams(mailSendForm(replyHtml.replace(' value="RE: Тема"', ''), reply)).get('txtsbj')).toBe('Re: Исходная тема');
+    expect(() => mailSendForm(composer + '</form>', reply)).toThrow('Mail recipient is missing');
+    expect(() => mailSendForm(replyHtml, {...reply, replyTo: 'draft-id'})).toThrow('Mail recipient is missing');
+    expect(() => confirmMailSent(replyHtml)).toThrow('OWA returned the composer');
+    expect(confirmMailSent(mailbox).folders[0]?.name).toBe('Входящие');
+    expect(mailActionRedirect('https://mail.mpei.ru/owa/?ae=Folder&t=IPF.Note&id=fixture', 'send')).toBe('/owa/?ae=Folder&t=IPF.Note&id=fixture');
+    expect(() => mailActionRedirect('https://external.test/owa/', 'send')).toThrow('Unexpected mail action redirect');
+    expect(addressFromSender('Студент [student@example.test]')).toBe(outgoing.recipient);
+  });
+
+  it('resolves directory senders from the original message and an unambiguous directory card', () => {
+    const correspondent = parseMailCorrespondent('<script>var a_iNM=0;</script>' +
+      '<span class="rwRRO"><a id="directory+user" onclick="return onClkRcpt(this,1);">Студент</a></span>', 'original+note');
+    expect(correspondent.path).toBe('/owa/?ae=Item&t=AD.RecipientType.User&id=directory%2Buser&m=0&oT=IPM.Note&oId=original%2Bnote');
+    const cells = '<table><tr><td class="txvl">student@example.test</td><td>different@example.test</td></tr></table>';
+    expect(parseMailDirectoryAddress(cells)).toBe('student@example.test');
+    expect(parseMailDirectoryAddress(cells.replace('<td>different', '<td class="txvl">different'))).toBeUndefined();
   });
 });
 

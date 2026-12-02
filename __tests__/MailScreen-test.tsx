@@ -7,6 +7,8 @@ let mockBarsLoggedIn = false;
 let mockMailLogin: string | undefined;
 const mockSignIn = jest.fn();
 const mockRead = jest.fn();
+const mockSend = jest.fn();
+const mockResolveRecipient = jest.fn();
 const mockInspectRow = jest.fn();
 const mockPreviewAttachment = jest.fn();
 const mockReleaseAttachment = jest.fn();
@@ -28,7 +30,10 @@ jest.mock('../src/Mail/MailSession', () => ({
     signIn: mockSignIn,
     folders: [],
     messages: mockMessages,
+    firstInbox: {messages: mockMessages},
     read: mockRead,
+    sendMessage: mockSend,
+    resolveRecipient: mockResolveRecipient,
     inspectRow: mockInspectRow,
     previewAttachment: mockPreviewAttachment,
     releaseAttachment: mockReleaseAttachment,
@@ -147,5 +152,29 @@ describe('mail entry', () => {
     expect(button('Копировать логин').props.disabled).toBe(true);
     expect(button('Копировать пароль').props.disabled).toBe(true);
     expect(tree.root.findAllByProps({title: 'Перейти в Прометей'}).every(node => node.props.icon === 'torch')).toBe(true);
+  });
+
+  it('picks a first-page correspondent for a new message and replies to the exact open message', async () => {
+    mockMailLogin = 'mail-fixture';
+    mockMessages = [{id: 'test-message', sender: 'Студент', subject: 'Проверка', unread: false}];
+    mockResolveRecipient.mockResolvedValue('student@example.test');
+    mockSend.mockResolvedValue(undefined);
+    mockRead.mockResolvedValue({subject: 'Проверка', sender: 'Студент', text: 'Пример', attachments: []});
+    await ReactTestRenderer.act(async () => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
+    await ReactTestRenderer.act(() => button('Написать письмо').props.onPress());
+    await ReactTestRenderer.act(() => button('Получатели из входящих').props.onPress());
+    await ReactTestRenderer.act(async () => button('Студент, Проверка').props.onPress());
+    expect(mockResolveRecipient).toHaveBeenCalledWith('test-message');
+    expect(tree.root.findByProps({testID: 'mail-to'}).props.value).toBe('student@example.test');
+    await ReactTestRenderer.act(() => tree.root.findByProps({testID: 'mail-body'}).props.onChangeText('Новое письмо'));
+    await ReactTestRenderer.act(async () => tree.root.findByProps({title: 'Отправить'}).props.onPress());
+    expect(mockSend).toHaveBeenLastCalledWith({recipient: 'student@example.test', subject: '', text: 'Новое письмо'});
+
+    await ReactTestRenderer.act(async () => button('Студент · Проверка').props.onPress());
+    await ReactTestRenderer.act(() => button('Ответить').props.onPress());
+    expect(tree.root.findAllByProps({testID: 'mail-to'})).toHaveLength(0);
+    await ReactTestRenderer.act(() => tree.root.findByProps({testID: 'mail-body'}).props.onChangeText('Ответ'));
+    await ReactTestRenderer.act(async () => tree.root.findByProps({title: 'Отправить'}).props.onPress());
+    expect(mockSend).toHaveBeenLastCalledWith({replyTo: 'test-message', subject: 'Проверка', text: 'Ответ'});
   });
 });

@@ -7,6 +7,12 @@ import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 
 export type MailIconName = React.ComponentProps<typeof Icon>['name'];
 
+export const mailInputTheme = (colors: CustomTheme['colors']) => ({
+  roundness: 12,
+  colors: {primary: colors.textUnderline, background: colors.surface, onSurface: colors.text,
+    onSurfaceVariant: withOpacity(colors.text, 80), outline: withOpacity(colors.text, 42)},
+});
+
 export const MailIcon = ({name, color, size = 22}: {name: MailIconName; color: string; size?: number}) =>
   <Icon name={name} color={color} size={size} accessible={false} importantForAccessibility="no"/>;
 

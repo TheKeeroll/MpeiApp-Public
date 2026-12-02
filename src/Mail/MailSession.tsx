@@ -2,6 +2,8 @@ import React from 'react';
 import {NativeModules} from 'react-native';
 import {URLSearchParams} from 'react-native-url-polyfill';
 import BARSAPI from '../Common/Globals';
+import {addressFromSender, confirmMailSent, mailActionRedirect, mailReplyPath, mailSendForm, newMailPath,
+  parseMailCorrespondent, parseMailDirectoryAddress, type MailOutgoing, type MailSendResponse} from './OwaCompose';
 import {isInboxFolder, mailPagePath, parseInbox, parseMessage, type MailAttachment,
   type MailAttachmentKind, type MailListing, type MailMessage, type MailSummary} from './OwaReader';
 import {isPayslipSender, readPayslipAmount} from './PayslipMail';
@@ -22,6 +24,8 @@ type Transport = {
   get: (path: string) => Promise<string>;
   close: () => Promise<boolean>;
   markUnread: (path: string, form: string) => Promise<string>;
+  sendMessage: (form: string) => Promise<MailSendResponse>;
+  prepareReply: (path: string) => Promise<MailSendResponse>;
   previewAttachment: (path: string, kind: MailAttachmentKind, encoding: string | null) => Promise<MailPreview>;
   previewPdfPage: (index: number) => Promise<MailPreview>;
   releaseAttachment: () => Promise<void>;
@@ -34,6 +38,7 @@ export type MailRowDetails = {
 type State = MailListing & {
   login?: string;
   folderId?: string;
+  firstInbox?: MailListing;
   busy: boolean;
   error?: string;
 };
@@ -46,6 +51,8 @@ type Session = State & {
   markUnread: (id: string) => Promise<void>;
   enrichRow: (row: MailSummary) => Promise<MailRowDetails | undefined>;
   inspectRow: (row: MailSummary) => Promise<MailRowDetails>;
+  resolveRecipient: (id: string) => Promise<string>;
+  sendMessage: (outgoing: MailOutgoing) => Promise<void>;
   refresh: () => Promise<void>;
   selectFolder: (id?: string) => Promise<void>;
   selectPage: (page: number) => Promise<void>;
@@ -58,6 +65,13 @@ const context = React.createContext<Session | null>(null);
 const transport: Transport | undefined = NativeModules.MpeiMailTransport;
 const inboxPath = '/owa/';
 const messagePath = (id: string) => inboxPath + '?ae=Item&t=IPM.Note&a=Read&id=' + encodeURIComponent(id);
+
+const applyListing = (state: State, listing: MailListing, folderId?: string): State => ({
+  ...state, ...listing, folderId, busy: false,
+  pagination: listing.pagination, unreadForm: listing.unreadForm,
+  folders: listing.folders.length ? listing.folders : state.folders,
+  firstInbox: !folderId && (listing.pagination?.page ?? 1) === 1 ? listing : state.firstInbox,
+});
 
 function readSignInPreference(value: string): SignInPreference {
   const preference = JSON.parse(value);
@@ -182,7 +196,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
           error = 'Вход выполнен, но сохранить данные для следующего запуска не удалось.';
         }
       }
-      if (request === generation.current) setState({login, ...listing, busy: false, error});
+      if (request === generation.current) setState(applyListing({...empty, login, error}, listing));
     } catch (error) {
       if (request === generation.current) {
         await transport?.close().catch(() => {});
@@ -243,9 +257,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     setState(current => ({...current, busy: true, error: undefined}));
     try {
       const listing = await runForeground(async client => parseInbox(await client.get(path), path));
-      if (request === generation.current) setState(current => ({...current, ...listing, folderId, busy: false,
-        pagination: listing.pagination, unreadForm: listing.unreadForm,
-        folders: listing.folders.length ? listing.folders : current.folders}));
+      if (request === generation.current) setState(current => applyListing(current, listing, folderId));
     } catch {
       if (request === generation.current) {
         setState(current => ({...current, busy: false, error: 'Не удалось обновить письма.'}));
@@ -267,8 +279,12 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   };
   const refresh = () => loadPage(pagination ? mailPagePath(pagination.path, pagination.page) : inboxPath, state.folderId);
 
-  const setUnread = (id: string, unread: boolean) => setState(current => ({...current,
-    messages: current.messages.map(row => row.id === id ? {...row, unread} : row)}));
+  const setUnread = (id: string, unread: boolean) => setState(current => {
+    const update = (rows: MailSummary[]) => rows.map(row => row.id === id ? {...row, unread} : row);
+    const firstInbox = current.firstInbox;
+    return {...current, messages: update(current.messages),
+      firstInbox: firstInbox && {...firstInbox, messages: update(firstInbox.messages)}};
+  });
 
   const read = async (id: string) => {
     const updateInboxCount = !state.folderId && state.messages.some(row => row.id === id && row.unread);
@@ -284,26 +300,33 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   };
 
   const canMarkUnread = !!(state.unreadForm && pagination && transport?.markUnread);
-  const restoreUnread = async (client: Transport, id: string, request: number) => {
-    if (!state.unreadForm || !pagination || request !== generation.current) throw new Error('Invalid mail listing');
-    const path = mailPagePath(pagination.path, pagination.page);
-    const form = new URLSearchParams({...state.unreadForm, hidcmdpst: 'markunread', chkmsg: id});
+  const restoreUnread = async (client: Transport, id: string, request: number, fromFirstInbox = false) => {
+    const source = fromFirstInbox ? state.firstInbox : state;
+    if (!source?.unreadForm || !source.pagination || request !== generation.current) throw new Error('Invalid mail listing');
+    const path = mailPagePath(source.pagination.path, source.pagination.page);
+    const form = new URLSearchParams({...source.unreadForm, hidcmdpst: 'markunread', chkmsg: id});
     const listing = parseInbox(await client.markUnread(path, form.toString()), path);
     if (request !== generation.current) throw new Error('Mail session closed');
     if (!listing.messages.some(row => row.id === id && row.unread)) throw new Error('Unread flag not confirmed');
-    setState(current => ({...current, ...listing, folders: listing.folders.length ? listing.folders : current.folders}));
+    setState(current => {
+      if (!fromFirstInbox || (!current.folderId && (current.pagination?.page ?? 1) === 1)) {
+        return applyListing(current, listing, current.folderId);
+      }
+      return {...current, firstInbox: listing, folders: listing.folders.length ? listing.folders : current.folders};
+    });
   };
 
   const markUnread = (id: string) => runForeground((client, request) => restoreUnread(client, id, request));
-  const inspectRow = (row: MailSummary) => runForeground(async (client, request) => {
-    if (row.unread && !canMarkUnread) throw new Error('Unread action unavailable');
+  const readRestoringUnread = async (client: Transport, row: MailSummary, request: number, fromFirstInbox = false) => {
+    const source = fromFirstInbox ? state.firstInbox : state;
+    if (row.unread && !(source?.pagination && source.unreadForm && client.markUnread)) throw new Error('Unread action unavailable');
     let html: string | undefined;
     try {
       html = await client.get(messagePath(row.id));
     } finally {
       if (row.unread && request === generation.current) {
         try {
-          await restoreUnread(client, row.id, request);
+          await restoreUnread(client, row.id, request, fromFirstInbox);
         } catch (error) {
           if (html !== undefined && request === generation.current) setUnread(row.id, false);
           throw Object.assign(new Error('Could not restore unread flag'), {code: 'MAIL_UNREAD', cause: error});
@@ -311,7 +334,49 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
       }
     }
     if (request !== generation.current) throw new Error('Mail session closed');
-    return getRowDetails(client, row, parseMessage(html));
+    return html;
+  };
+
+  const inspectRow = (row: MailSummary) => runForeground(async (client, request) =>
+    getRowDetails(client, row, parseMessage(await readRestoringUnread(client, row, request))));
+
+  const resolveRecipient = (id: string) => runForeground(async (client, request) => {
+    const row = state.firstInbox?.messages.find(message => message.id === id);
+    if (!row) throw new Error('Mail correspondent no longer exists');
+    const direct = addressFromSender(row.sender);
+    if (direct) return direct;
+    const sender = parseMailCorrespondent(await readRestoringUnread(client, row, request, true), id);
+    const address = sender.address ?? (sender.path && parseMailDirectoryAddress(await client.get(sender.path)));
+    if (!address) throw Object.assign(new Error('Mail address unavailable'), {code: 'MAIL_ADDRESS'});
+    return address;
+  });
+
+  const sendMessage = (outgoing: MailOutgoing) => runForeground(async (client, request) => {
+    let form: string;
+    try {
+      let html: string;
+      if ('replyTo' in outgoing) {
+        const draft = await client.prepareReply(mailReplyPath(outgoing.replyTo));
+        html = 'html' in draft ? draft.html : await client.get(mailActionRedirect(draft.redirect, 'reply'));
+      } else {
+        html = await client.get(newMailPath);
+      }
+      form = mailSendForm(html, outgoing);
+    } catch (error) {
+      throw Object.assign(new Error('Could not prepare the mail composer'), {code: 'MAIL_COMPOSE', cause: error});
+    }
+    if (request !== generation.current) throw new Error('Mail session closed');
+    const response = await client.sendMessage(form);
+    let html: string;
+    let path: string | undefined;
+    if ('html' in response) html = response.html;
+    else {
+      path = mailActionRedirect(response.redirect, 'send');
+      html = await client.get(path);
+    }
+    const listing = confirmMailSent(html, path);
+    if (request !== generation.current) throw new Error('Mail session closed');
+    if (listing.folders.length) setState(current => ({...current, folders: listing.folders}));
   });
 
   const enrichRow = React.useCallback(async (row: MailSummary) => {
@@ -342,7 +407,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   }, []);
 
   return <context.Provider value={{...state, busy: state.busy || !preferenceReady, barsLoggedIn, canMarkUnread, signIn, signOut, read, markUnread,
-    enrichRow, inspectRow, selectFolder, selectPage, previewAttachment, releaseAttachment, refresh}}>{children}</context.Provider>;
+    enrichRow, inspectRow, resolveRecipient, sendMessage, selectFolder, selectPage, previewAttachment, releaseAttachment, refresh}}>{children}</context.Provider>;
 };
 
 export const useMailSession = () => {

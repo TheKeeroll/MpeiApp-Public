@@ -15,6 +15,7 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.JavaNetCookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,6 +28,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.net.CookieManager
 import java.net.CookiePolicy
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.security.KeyStore
@@ -151,15 +153,51 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         resolve(promise) {
             val active = session ?: error("No active mail session")
             require(path.startsWith("/owa/?ae=Folder&"))
-            val command = Request.Builder().url(ORIGIN + path)
-                .header("Origin", ORIGIN)
-                .header("Referer", ORIGIN + path)
-                .post(form.toRequestBody(FORM_CONTENT_TYPE)).build()
+            val command = postForm(active, path, form, path)
             val html = active.newCall(command).execute().use { response ->
                 if (redirectTarget(response)?.encodedPath == "/owa/") null else readHtml(response)
             }
             html ?: read(active, path)
         }
+    }
+
+    @ReactMethod
+    fun sendMessage(form: String, promise: Promise) = executor.execute {
+        resolve(promise) {
+            val active = session ?: error("No active mail session")
+            messageAction(active, postForm(active, SEND_PATH, form, "/owa/"))
+        }
+    }
+
+    @ReactMethod
+    fun prepareReply(path: String, promise: Promise) = executor.execute {
+        resolve(promise) {
+            val active = session ?: error("No active mail session")
+            require(path.startsWith(REPLY_PATH) && path.removePrefix(REPLY_PATH).matches(ENCODED_MESSAGE_ID))
+            messageAction(active, Request.Builder().url(ORIGIN + path).build())
+        }
+    }
+
+    private fun messageAction(active: OkHttpClient, request: Request) = active.newCall(request).execute().use { response ->
+        val target = redirectTarget(response)
+        if (isLogonPage(target)) throw MailHttpError(401)
+        Arguments.createMap().apply {
+            if (target != null) putString("redirect", target.toString())
+            else putString("html", readHtml(response))
+        }
+    }
+
+    private fun postForm(active: OkHttpClient, path: String, form: String, referer: String): Request {
+        val url = (ORIGIN + path).toHttpUrl()
+        val userContext = active.cookieJar.loadForRequest(url).firstOrNull { it.name == "UserContext" }?.value
+        // OWA Light submits its form token unchanged and updates hidcanary from the session cookie.
+        val body = if (userContext != null) form.replace(HIDDEN_USER_CONTEXT) { match ->
+            match.groupValues[1] + "hidcanary=" + URLEncoder.encode(userContext, "UTF-8")
+        } else form
+        return Request.Builder().url(url)
+            .header("Origin", ORIGIN)
+            .header("Referer", ORIGIN + referer)
+            .post(body.toRequestBody(FORM_CONTENT_TYPE)).build()
     }
 
     @ReactMethod
@@ -349,10 +387,14 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     companion object {
         private const val ORIGIN = "https://mail.mpei.ru"
         private const val LOGON_PAGE = "$ORIGIN/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2"
+        private const val SEND_PATH = "/owa/?ae=PreFormAction&t=IPM.Note&a=Send"
+        private const val REPLY_PATH = "/owa/?ae=PreFormAction&t=IPM.Note&a=Reply&id="
+        private val ENCODED_MESSAGE_ID = Regex("[a-zA-Z0-9._~%!-]+")
         private const val SIGN_IN_KEY = "com.mpeiapp.mail.sign-in"
         private const val SIGN_IN_CIPHER = "AES/GCM/NoPadding"
         private const val SIGN_IN_IV_BYTES = 12
         private val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=UTF-8".toMediaType()
+        private val HIDDEN_USER_CONTEXT = Regex("(^|&)hidcanary=[^&]*")
         private const val MAX_HTML_BYTES = 2L * 1024 * 1024
         private const val MAX_ATTACHMENT_BYTES = 12L * 1024 * 1024
         private const val MAX_TEXT_BYTES = 256L * 1024

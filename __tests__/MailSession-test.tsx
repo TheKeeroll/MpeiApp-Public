@@ -15,6 +15,7 @@ const transport = {
   open: jest.fn(async (_form: string) => opened),
   get: jest.fn(async (_path: string) => opened),
   markUnread: jest.fn(async (_path: string, _form: string) => opened),
+  sendMessage: jest.fn(async (_form: string) => ({html: opened})),
   previewAttachment: jest.fn(async (_path: string, _kind: string, _encoding: string | null) =>
     ({kind: 'text', text: '|К выдаче 99.50|'})),
   close: jest.fn(async () => true),
@@ -117,5 +118,27 @@ describe('mail account selection', () => {
     });
     expect(transport.markUnread).toHaveBeenCalledTimes(2);
     expect(session.messages[0]?.unread).toBe(true);
+  });
+
+  it('resolves a first-page sender using that page’s unread form while another page stays selected', async () => {
+    const inbox = (page: number, id: string) => '<form id="frm"><input type="hidden" name="X-OWA-CANARY" value="test">' +
+      '<input type="hidden" name="hidcmdpst"><a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=inbox">Входящие</a>' +
+      '<a onclick="onClkPg(2)">2</a><script>var a_sPg="' + page + '";</script>' +
+      '<table><tr style="font-weight:bold"><td><input name="chkmsg" value="' + id + '"></td>' +
+      '<td>Студент</td><td><a onclick="onClkRdMsg()">Тест</a></td></tr></table></form>';
+    const first = inbox(1, 'sender-message');
+    transport.open.mockResolvedValueOnce(first);
+    transport.get.mockResolvedValueOnce(inbox(2, 'next-page')).mockResolvedValueOnce(
+      '<div class="rwRRO">Студент &lt;student@example.test&gt;</div><div class="bdy">Пример</div>');
+    transport.markUnread.mockResolvedValueOnce(first);
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'manual-fixture', password: 'fixture'}));
+    await ReactTestRenderer.act(async () => await session.selectPage(2));
+    await ReactTestRenderer.act(async () => await expect(session.resolveRecipient('sender-message')).resolves.toBe('student@example.test'));
+    expect(transport.markUnread).toHaveBeenCalledWith('/owa/?ae=Folder&t=IPF.Note&id=inbox&pg=1',
+      expect.stringContaining('chkmsg=sender-message'));
+    expect(session.pagination?.page).toBe(2);
+    expect(session.messages[0]?.id).toBe('next-page');
+    expect(session.firstInbox?.messages[0]?.unread).toBe(true);
   });
 });

@@ -112,7 +112,7 @@ function MailRow({row, details, disabled, animate, onOpen, onInspect, onCopy, on
   );
 }
 
-export default function MailInbox({active, opening, details, rememberDetails, openMessage, inspect, copy, openPrometheus, logout}: {
+export default function MailInbox({active, opening, details, rememberDetails, openMessage, inspect, copy, openPrometheus, compose, logout}: {
   active: boolean;
   opening: boolean;
   details: ReadonlyMap<string, MailRowDetails>;
@@ -121,6 +121,7 @@ export default function MailInbox({active, opening, details, rememberDetails, op
   inspect: (row: MailSummary) => void;
   copy: (row: MailSummary, field: CredentialField) => void;
   openPrometheus: () => void;
+  compose: () => void;
   logout: () => void;
 }) {
   const {colors} = useTheme<CustomTheme>();
@@ -165,6 +166,7 @@ export default function MailInbox({active, opening, details, rememberDetails, op
         <View style={styles.account}>
           <MailIcon name="account-circle-outline" color={colors.textUnderline} size={18}/>
           <Text numberOfLines={1} style={[styles.accountName, {color: colors.text}]}>{login}</Text>
+          <MailButton label="Написать письмо" icon="email-plus-outline" iconOnly quiet disabled={disabled} onPress={compose}/>
           <MailButton label="Выйти из почты" icon="logout" quiet disabled={disabled} onPress={logout}/>
         </View>
         <View style={styles.toolbarRow}>
