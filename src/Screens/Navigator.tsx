@@ -18,13 +18,14 @@ const Stack = createBottomTabNavigator()
 
 const Navigator:React.FC = () => {
     const {colors} = useTheme<CustomTheme>()
-    const {width} = useWindowDimensions()
+    const {width, fontScale} = useWindowDimensions()
+    const compactTabs = width / fontScale < 420
 
     return (
         <Stack.Navigator initialRouteName={'main'} screenOptions={{
           headerShown: false,
           tabBarHideOnKeyboard: true,
-          tabBarLabelStyle: width < 380 ? {fontSize: 10} : undefined,
+          tabBarLabelStyle: compactTabs ? {fontSize: 10} : undefined,
           tabBarStyle: {borderTopWidth: 0, backgroundColor: colors.backdrop},
         }}
         >
@@ -66,6 +67,8 @@ const Navigator:React.FC = () => {
                 component={QRCodeScanner}
                 options={{
                   title: 'QR-Сканер',
+                  tabBarLabel: compactTabs ? 'QR' : undefined,
+                  tabBarAccessibilityLabel: 'QR-сканер',
                   tabBarActiveTintColor: colors.textUnderline,
                   tabBarIcon: ()=><MCIcon name={'qrcode-scan'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
@@ -75,6 +78,11 @@ const Navigator:React.FC = () => {
                 component={ScheduleStack}
                 options={{
                   title: 'Расписание',
+                  tabBarLabel: compactTabs ? ({color}) => (
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
+                      style={{color, fontSize: 10, fontWeight: '500', textAlign: 'center'}}>Расписание</Text>
+                  ) : undefined,
+                  tabBarAccessibilityLabel: 'Расписание',
                     tabBarActiveTintColor: colors.textUnderline,
                   tabBarIcon: ()=><FIcon name={'calendar'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}
