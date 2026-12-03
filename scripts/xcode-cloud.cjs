@@ -12,7 +12,7 @@ const PLACEMENTS = Object.freeze([
   'stickyBannerStipends', 'rewarded',
 ]);
 const MAIL_PLACEMENTS = Object.freeze([
-  'inlineBannerMailEntry', 'inlineBannerMailMessage', 'inlineBannerMailLegacy', 'stickyBannerMailInbox',
+  'inlineBannerMailEntry', 'inlineBannerMailMessage', 'inlineBannerMailCompose', 'inlineBannerMailLegacy', 'stickyBannerMailInbox',
 ]);
 const AD_VARIABLE = (platform, placement) => `MPEIAPP_YANDEX_AD_${platform.toUpperCase()}_${placement.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase()}`;
 

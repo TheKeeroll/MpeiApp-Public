@@ -20,6 +20,7 @@ export type MailAttachmentKind = 'image' | 'pdf' | 'text';
 export type MailAttachment = {
   name: string;
   preview?: {path: string; kind: MailAttachmentKind; encoding?: string};
+  downloadPath?: string;
 };
 
 // For the inbox this is the server's unread count, and for drafts it is the total.
@@ -30,12 +31,14 @@ export type MailListing = {
   pagination?: {page: number; pages: number[]; path: string};
   unreadForm?: Record<string, string>;
   isDeleted?: boolean;
+  junkAction?: 'junk' | 'notjunk';
 };
 
 const cleanLabel = (label: string) => label.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '').replace(/\s+/gu, ' ').trim();
 export const isInboxFolder = (name: string) => /^(входящие|inbox)$/iu.test(name);
 export const isDraftsFolder = (name: string) => /^(черновики|drafts)$/iu.test(name);
 export const isDeletedFolder = (name: string) => /^(удал[её]нные|deleted items)$/iu.test(name);
+export const isJunkFolder = (name: string) => /^(спам|нежелательная почта|нежелательные|junk e-?mail|spam)$/iu.test(name);
 
 export const parseMailCount = (value: string): number | undefined => {
   const digits = cleanLabel(value).replace(/ /g, '');
@@ -72,7 +75,8 @@ export const parseInbox = (html: string, path = '/owa/'): MailListing => {
     const href = link.getAttribute('href') ?? '';
     const query = href.split('?')[1];
     const id = query ? new URLSearchParams(query).get('id') : null;
-    const name = cleanLabel(link.getAttribute('title') || link.text).replace(/\s*(?:\(\d+\)|\[\d+\])$/u, '');
+    const label = cleanLabel(link.getAttribute('title') || link.text).replace(/\s*(?:\(\d+\)|\[\d+\])$/u, '');
+    const name = /^удаленные$/iu.test(label) ? 'Удалённые' : label;
     const safePath = folderPath(href);
     const counterClass = isInboxFolder(name) ? 'unrd' : isDraftsFolder(name) ? 'itm' : undefined;
     const cell = counterClass ? link.closest('td.fld') : null;
@@ -105,6 +109,10 @@ export const parseInbox = (html: string, path = '/owa/'): MailListing => {
   const result: MailListing = {messages: [...messages.values()], folders: [...folders.values()]};
   const deletedFlag = /\ba_iIsDlFld\s*=\s*['"]?([01])\b/u.exec(html)?.[1];
   if (deletedFlag !== undefined) result.isDeleted = deletedFlag === '1';
+  const junkAction = page.querySelectorAll('[onclick]').map(node =>
+    /\bonClkTb\(\s*['"](notjunk|junk)['"]\s*\)/u.exec(node.getAttribute('onclick') ?? '')?.[1],
+  ).find(action => action === 'junk' || action === 'notjunk');
+  if (junkAction === 'junk' || junkAction === 'notjunk') result.junkAction = junkAction;
   const listPath = folderPath(path) ?? result.folders.find(folder => isInboxFolder(folder.name))?.path;
   const current = Number(/\ba_sPg\s*=\s*["'](\d+)["']/u.exec(html)?.[1]) || 1;
   const pages = [...new Set([current, ...page.querySelectorAll('[onclick]').flatMap(node => {
@@ -123,20 +131,25 @@ export const parseInbox = (html: string, path = '/owa/'): MailListing => {
 
 export const mailFileExtension = (name: string) => /\.([a-z0-9]{1,8})(?=\s*(?:\(|$))/i.exec(cleanLabel(name))?.[1]?.toLowerCase();
 
-const attachmentPreview = (name: string, href: string): MailAttachment['preview'] => {
-  const extension = mailFileExtension(name);
-  if (!extension || !/^(png|jpe?g|pdf|txt)$/.test(extension)) return undefined;
-
+const attachmentPath = (href: string) => {
   try {
     const url = new URL(href, URLS.MAIL_MODERN + '/owa/');
     const path = url.pathname.toLowerCase();
     if (url.origin !== URLS.MAIL_MODERN || url.username || url.password || url.hash ||
         path !== '/owa/attachment.ashx' || !url.search) return undefined;
-    const kind = extension === 'pdf' ? 'pdf' : extension === 'txt' ? 'text' : 'image';
-    return {path: path + url.search, kind};
+    return path + url.search;
   } catch {
     return undefined;
   }
+};
+
+const attachmentPreview = (name: string, path: string, body: string): MailAttachment['preview'] => {
+  const extension = mailFileExtension(name);
+  if (extension === 'pdf') return {path, kind: 'pdf'};
+  if (extension === 'txt') return {path, kind: 'text',
+    ...(/(?:cp|windows)[\s-]*1251/iu.test(body) && {encoding: 'windows-1251'})};
+  if (extension && /^(png|jpe?g)$/.test(extension)) return {path, kind: 'image'};
+  return undefined;
 };
 
 export const parseMessage = (html: string): MailMessage => {
@@ -150,16 +163,19 @@ export const parseMessage = (html: string): MailMessage => {
     subject: page.querySelector('.sub')?.text.trim() ?? '',
     sender: page.querySelector('.rwRRO')?.text.trim() ?? '',
     text,
-    attachments: page.querySelectorAll('#divAtt a[href], #divAttt a[href]')
-      .filter(node => /(?:^|\/)attachment\.ashx\?/i.test(node.getAttribute('href') ?? ''))
-      .filter(node => !bodyLinks.has(node))
-      .map(node => {
-        const title = cleanLabel(node.getAttribute('title') ?? '');
-        const name = (mailFileExtension(title) ? title : cleanLabel(node.text) || title);
-        const preview = attachmentPreview(name, node.getAttribute('href') ?? '');
-        if (preview?.kind === 'text' && /(?:cp|windows)[\s-]*1251/iu.test(text)) preview.encoding = 'windows-1251';
-        return {name, preview};
-      })
-      .filter(attachment => attachment.name),
+    attachments: parseMailAttachments(page, text, bodyLinks),
   };
 };
+
+export function parseMailAttachments(page: ReturnType<typeof parse>, text = '', bodyLinks = new Set<ReturnType<typeof parse>>()) {
+  return page.querySelectorAll('#divAtt a[href], #divAttt a[href]')
+    .filter(node => !bodyLinks.has(node) && /(?:^|\/)attachment\.ashx\?/i.test(node.getAttribute('href') ?? ''))
+    .map(node => {
+      const title = cleanLabel(node.getAttribute('title') ?? '');
+      const name = mailFileExtension(title) ? title : cleanLabel(node.text) || title;
+      const path = attachmentPath(node.getAttribute('href') ?? '');
+      const preview = path ? attachmentPreview(name, path, text) : undefined;
+      return preview ? {name, preview} : {name, preview, ...(path && {downloadPath: path})};
+    })
+    .filter(attachment => attachment.name);
+}

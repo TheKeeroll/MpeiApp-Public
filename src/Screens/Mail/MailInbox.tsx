@@ -5,7 +5,7 @@ import {useTheme} from 'react-native-paper';
 import {YANDEX_STICKY_AD_PLACEMENTS} from '../../Ads/AdPlacements';
 import StickyBannerSlot from '../../Ads/StickyBannerSlot';
 import {useMailSession, type MailRowDetails} from '../../Mail/MailSession';
-import {isDraftsFolder, isInboxFolder, type MailFolder, type MailSummary} from '../../Mail/OwaReader';
+import {isDeletedFolder, isDraftsFolder, isInboxFolder, isJunkFolder, type MailFolder, type MailSummary} from '../../Mail/OwaReader';
 import {isPayslipSender} from '../../Mail/PayslipMail';
 import {isPrometheusSender} from '../../Mail/PrometheusMail';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
@@ -17,9 +17,9 @@ export type CredentialField = 'login' | 'password';
 const folderIcon = (name: string): MailIconName => {
   if (isInboxFolder(name)) return 'inbox-arrow-down-outline';
   if (/отправ|sent/i.test(name)) return 'send-outline';
-  if (/удал|deleted/i.test(name)) return 'delete-outline';
+  if (isDeletedFolder(name)) return 'delete-outline';
   if (isDraftsFolder(name)) return 'file-document-edit-outline';
-  if (/нежел|спам|junk|spam/i.test(name)) return 'email-alert-outline';
+  if (isJunkFolder(name)) return 'email-alert-outline';
   return 'folder-outline';
 };
 
@@ -112,7 +112,7 @@ function MailRow({row, details, disabled, animate, onOpen, onInspect, onCopy, on
   );
 }
 
-export default function MailInbox({active, opening, details, rememberDetails, openMessage, inspect, copy, openPrometheus, compose, logout}: {
+export default function MailInbox({active, opening, details, rememberDetails, openMessage, inspect, copy, openPrometheus, compose, logout, markAllRead}: {
   active: boolean;
   opening: boolean;
   details: ReadonlyMap<string, MailRowDetails>;
@@ -123,6 +123,7 @@ export default function MailInbox({active, opening, details, rememberDetails, op
   openPrometheus: () => void;
   compose: () => void;
   logout: () => void;
+  markAllRead: () => void;
 }) {
   const {colors} = useTheme<CustomTheme>();
   const {login, folders, folderId, messages, pagination, busy, enrichRow, selectFolder, selectPage, refresh} = useMailSession();
@@ -182,6 +183,10 @@ export default function MailInbox({active, opening, details, rememberDetails, op
               disabled={disabled || !pages.includes(page + 1)} onPress={() => void selectPage(page + 1)}/>
           </View>}
         </View>
+        {isInboxFolder(folderName) && (currentFolder?.count ?? 0) > 1 && (
+          <MailButton label="Отметить все как прочитанные" icon="email-check-outline" quiet disabled={disabled}
+            onPress={markAllRead}/>
+        )}
       </View>
       <FlatList key={`${folderId ?? 'inbox'}:${page}`} data={messages} keyExtractor={row => row.id}
         style={styles.list} contentContainerStyle={styles.listContent} extraData={details}

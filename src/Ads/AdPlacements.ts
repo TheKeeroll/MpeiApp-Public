@@ -10,6 +10,7 @@ export const YANDEX_INLINE_AD_PLACEMENTS = {
   guestScheduleEmpty: 'inlineBannerGuestScheduleEmpty',
   mailEntry: 'inlineBannerMailEntry',
   mailMessage: 'inlineBannerMailMessage',
+  mailCompose: 'inlineBannerMailCompose',
   mailLegacy: 'inlineBannerMailLegacy',
 } as const;
 
@@ -46,6 +47,7 @@ const PLACEMENT_FORMATS: Record<YandexBannerPlacement, YandexBannerFormat> = {
   [YANDEX_INLINE_AD_PLACEMENTS.guestScheduleEmpty]: 'inlineBanner',
   [YANDEX_INLINE_AD_PLACEMENTS.mailEntry]: 'inlineBanner',
   [YANDEX_INLINE_AD_PLACEMENTS.mailMessage]: 'inlineBanner',
+  [YANDEX_INLINE_AD_PLACEMENTS.mailCompose]: 'inlineBanner',
   [YANDEX_INLINE_AD_PLACEMENTS.mailLegacy]: 'inlineBanner',
   [YANDEX_STICKY_AD_PLACEMENTS.loading]: 'stickyBanner',
   [YANDEX_STICKY_AD_PLACEMENTS.skippedClasses]: 'stickyBanner',

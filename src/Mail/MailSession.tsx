@@ -2,9 +2,10 @@ import React from 'react';
 import {NativeModules} from 'react-native';
 import {URLSearchParams} from 'react-native-url-polyfill';
 import BARSAPI from '../Common/Globals';
-import {addressFromSender, confirmMailSent, mailActionRedirect, mailReplyPath, mailSendForm, newMailPath,
-  parseMailCorrespondent, parseMailDirectoryAddress, type MailOutgoing, type MailSendResponse} from './OwaCompose';
-import {isDeletedFolder, isInboxFolder, mailPagePath, parseInbox, parseMessage, type MailAttachment,
+import {addressFromSender, confirmMailSent, mailActionRedirect, mailReplyPath, mailSendForm, newMailPath, openDraftPath,
+  parseMailCorrespondent, parseMailDirectoryAddress, parseMailDraft, saveDraftPath,
+  type MailDraft, type MailOutgoing, type MailSendResponse} from './OwaCompose';
+import {isDeletedFolder, isDraftsFolder, isInboxFolder, mailPagePath, parseInbox, parseMessage, type MailAttachment,
   type MailAttachmentKind, type MailListing, type MailMessage, type MailSummary} from './OwaReader';
 import {isPayslipSender, readPayslipAmount} from './PayslipMail';
 import {isPrometheusSender, readPrometheusCredentials} from './PrometheusMail';
@@ -33,6 +34,7 @@ type Transport = {
   releaseOutgoingFile: (id: string) => void;
   previewAttachment: (path: string, kind: MailAttachmentKind, encoding: string | null) => Promise<MailPreview>;
   previewPdfPage: (index: number) => Promise<MailPreview>;
+  openAttachmentInApp: (path: string, name: string) => Promise<void>;
   releaseAttachment: () => Promise<void>;
 };
 export type MailRowDetails = {
@@ -54,19 +56,24 @@ type Session = State & {
   signOut: () => Promise<void>;
   read: (id: string) => Promise<MailMessage>;
   markUnread: (id: string) => Promise<void>;
+  markAllRead: () => Promise<void>;
   inDeleted: boolean;
   originalFolder: (id: string) => string | undefined;
   changeDeleted: (id: string) => Promise<void>;
+  changeJunk: (id: string) => Promise<void>;
   enrichRow: (row: MailSummary) => Promise<MailRowDetails | undefined>;
   inspectRow: (row: MailSummary) => Promise<MailRowDetails>;
   resolveRecipient: (id: string) => Promise<string>;
   sendMessage: (outgoing: MailOutgoing) => Promise<void>;
+  readDraft: (id: string) => Promise<MailDraft>;
+  saveDraft: (outgoing: MailOutgoing) => Promise<void>;
   pickOutgoingFiles: () => Promise<OutgoingFile[]>;
   releaseOutgoingFile: (id: string) => void;
   refresh: () => Promise<void>;
   selectFolder: (id?: string) => Promise<void>;
   selectPage: (page: number) => Promise<void>;
   previewAttachment: (attachment: AttachmentRequest) => Promise<MailPreview>;
+  openAttachmentInApp: (path: string, name: string) => Promise<void>;
   releaseAttachment: () => void;
 };
 
@@ -109,6 +116,7 @@ const applyListing = (state: State, listing: MailListing, folderId?: string): St
   pagination: listing.pagination, unreadForm: listing.unreadForm,
   folders: listing.folders.length ? listing.folders : state.folders,
   isDeleted: listing.isDeleted,
+  junkAction: listing.junkAction,
   firstInbox: !folderId && (listing.pagination?.page ?? 1) === 1 ? listing : state.firstInbox,
 });
 
@@ -388,6 +396,21 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     setState(current => applyListing(current, after, state.folderId));
   });
 
+  const changeJunk = (id: string) => runForeground(async (client, request) => {
+    if (inDeleted || !state.junkAction || !pagination) throw new Error('Junk action unavailable');
+    const path = mailPagePath(pagination.path, pagination.page);
+    const listing = parseInbox(await client.get(path), path);
+    if (!listing.unreadForm || listing.isDeleted || listing.junkAction !== state.junkAction ||
+        !listing.messages.some(row => row.id === id) || request !== generation.current) {
+      throw new Error('Junk action unavailable');
+    }
+    const form = new URLSearchParams({...listing.unreadForm, hidcmdpst: listing.junkAction, chkmsg: id});
+    await client.markUnread(path, form.toString());
+    const result = parseInbox(await client.get(path), path);
+    if (request !== generation.current || result.messages.some(row => row.id === id)) throw new Error('Move not confirmed');
+    setState(current => applyListing(current, result, state.folderId));
+  });
+
   const setUnread = (id: string, unread: boolean) => setState(current => {
     const update = (rows: MailSummary[]) => rows.map(row => row.id === id ? {...row, unread} : row);
     const firstInbox = current.firstInbox;
@@ -428,6 +451,47 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   };
 
   const markUnread = (id: string) => runForeground((client, request) => restoreUnread(client, id, request));
+
+  const markAllRead = async () => {
+    if (state.folderId || !pagination || busy.current) throw new Error('Inbox unavailable');
+    const request = generation.current;
+    const readCount = (listing: MailListing) => listing.folders.find(folder => isInboxFolder(folder.name))?.count;
+    setState(current => ({...current, busy: true, error: undefined}));
+    try {
+      await runForeground(async client => {
+        let page = 1;
+        while (request === generation.current) {
+          const path = mailPagePath(pagination.path, page);
+          let listing = parseInbox(await client.get(path), path);
+          if (request !== generation.current || listing.pagination?.page !== page || !listing.unreadForm) {
+            throw new Error('Inbox listing changed');
+          }
+          const unread = listing.messages.filter(row => row.unread);
+          if (unread.length) {
+            const form = new URLSearchParams({...listing.unreadForm, hidcmdpst: 'markread'});
+            unread.forEach(row => form.append('chkmsg', row.id));
+            listing = parseInbox(await client.markUnread(path, form.toString()), path);
+          }
+          if (request !== generation.current) throw new Error('Mail session closed');
+          if (listing.pagination?.page !== page || unread.some(row => listing.messages.some(item => item.id === row.id && item.unread))) {
+            throw new Error('Read flags were not confirmed');
+          }
+          const currentPage = page;
+          setState(current => {
+            if (currentPage === pagination.page) return {...applyListing(current, listing), busy: true};
+            return {...current, folders: listing.folders.length ? listing.folders : current.folders,
+              firstInbox: currentPage === 1 ? listing : current.firstInbox};
+          });
+          const count = readCount(listing);
+          if (count === 0) return;
+          if (!listing.pagination.pages.includes(page + 1)) throw new Error('Unread inbox items remain');
+          page++;
+        }
+      });
+    } finally {
+      if (request === generation.current) setState(current => ({...current, busy: false}));
+    }
+  };
   const readRestoringUnread = async (client: Transport, row: MailSummary, request: number, fromFirstInbox = false) => {
     const source = fromFirstInbox ? state.firstInbox : state;
     if (row.unread && !(source?.pagination && source.unreadForm && client.markUnread)) throw new Error('Unread action unavailable');
@@ -467,17 +531,26 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     return address;
   });
 
-  const sendMessage = (outgoing: MailOutgoing) => runForeground(async (client, request) => {
+  const readDraft = (id: string) => runForeground(async client => parseMailDraft(await client.get(openDraftPath(id)), id), true);
+
+  const submitMessage = (outgoing: MailOutgoing, action: 'send' | 'save') => runForeground(async (client, request) => {
     let form: string;
     try {
-      let html: string;
       if ('replyTo' in outgoing) {
         const draft = await client.prepareReply(mailReplyPath(outgoing.replyTo));
-        html = 'html' in draft ? draft.html : await client.get(mailActionRedirect(draft.redirect, 'reply'));
+        const html = 'html' in draft ? draft.html : await client.get(mailActionRedirect(draft.redirect, 'reply'));
+        form = mailSendForm(html, outgoing, action);
       } else {
-        html = await client.get(newMailPath);
+        const path = outgoing.draftId ? openDraftPath(outgoing.draftId) : newMailPath;
+        const readForm = async () => mailSendForm(await client.get(path), outgoing, action);
+        try {
+          form = await readForm();
+        } catch (error) {
+          if (expired(error) || request !== generation.current) throw error;
+          // Retrying the read is safe. Reply preparation and the actual save/send can create items.
+          form = await readForm();
+        }
       }
-      form = mailSendForm(html, outgoing);
     } catch (error) {
       if (expired(error)) throw error;
       throw Object.assign(new Error('Could not prepare the mail composer'), {code: 'MAIL_COMPOSE', cause: error});
@@ -498,7 +571,10 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
           if (next.id !== dialog.id || next.count !== dialog.count + 1) throw new Error('Upload was not confirmed');
           dialog = next;
         }
-        form = mailSendForm(await client.get(dialog.draftPath), outgoing);
+        const draft = await client.get(dialog.draftPath);
+        // Opening the attachment dialog can save the composed body, including a reply's quote.
+        const prepared = new URLSearchParams(form);
+        form = mailSendForm(draft, outgoing, action, prepared.get('txtbdy') ?? undefined);
         if (new URLSearchParams(form).get('hidid') !== dialog.id) throw new Error('Attachment draft changed');
       } catch (error) {
         if (expired(error)) throw error;
@@ -506,6 +582,24 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
       }
     }
     if (request !== generation.current) throw new Error('Mail session closed');
+    if (action === 'save') {
+      const currentId = new URLSearchParams(form).get('hidid') || undefined;
+      const saved = await client.submitDialog(saveDraftPath(!!currentId), form);
+      const html = 'html' in saved ? saved.html : await client.get(mailActionRedirect(saved.redirect, 'reply'));
+      parseMailDraft(html, currentId);
+      if (request !== generation.current) throw new Error('Mail session closed');
+      const draftFolder = state.folders.find(folder => isDraftsFolder(folder.name));
+      if (!draftFolder?.path) return;
+      // Saving succeeded even if the follow-up list request fails.
+      try {
+        const listing = parseInbox(await client.get(draftFolder.path), draftFolder.path);
+        if (request === generation.current) setState(current => current.folderId === draftFolder.id
+          ? applyListing(current, listing, draftFolder.id) : {...current, folders: listing.folders.length ? listing.folders : current.folders});
+      } catch (error) {
+        if (expired(error)) renewalNeeded.current = true;
+      }
+      return;
+    }
     const response = await client.sendMessage(form);
     let html: string;
     let path: string | undefined;
@@ -518,6 +612,8 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     if (request !== generation.current) throw new Error('Mail session closed');
     if (listing.folders.length) setState(current => ({...current, folders: listing.folders}));
   });
+  const sendMessage = (outgoing: MailOutgoing) => submitMessage(outgoing, 'send');
+  const saveDraft = (outgoing: MailOutgoing) => submitMessage(outgoing, 'save');
 
   const enrichRow = React.useCallback(async (row: MailSummary) => {
     if (!transport || !active.current || busy.current || background.current || row.unread) return undefined;
@@ -544,14 +640,17 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     if (typeof attachment === 'number') return client.previewPdfPage(attachment);
     return fetchPreview(client, attachment);
   }, typeof attachment !== 'number');
+  const openAttachmentInApp = (path: string, name: string) =>
+    runForeground(client => client.openAttachmentInApp(path, name), true);
 
   const releaseAttachment = React.useCallback(() => {
     void transport?.releaseAttachment?.().catch(() => {});
   }, []);
 
   return <context.Provider value={{...state, busy: state.busy || !preferenceReady, barsLoggedIn, canMarkUnread, signIn, signOut, read, markUnread,
-    inDeleted, originalFolder, changeDeleted,
-    enrichRow, inspectRow, resolveRecipient, sendMessage, selectFolder, selectPage, previewAttachment, releaseAttachment, refresh,
+    markAllRead, inDeleted, originalFolder, changeDeleted, changeJunk,
+    enrichRow, inspectRow, resolveRecipient, sendMessage, readDraft, saveDraft, selectFolder, selectPage, previewAttachment,
+    openAttachmentInApp, releaseAttachment, refresh,
     pickOutgoingFiles: pickFiles, releaseOutgoingFile: releaseFile}}>{children}</context.Provider>;
 };
 

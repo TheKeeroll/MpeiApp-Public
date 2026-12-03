@@ -166,7 +166,8 @@ describe('mail account selection', () => {
   it('uploads each selected file to one draft and sends only the reopened draft', async () => {
     const composer = (id: string) => '<form id="frm"><input name="txtto"><input name="txtsbj"><textarea name="txtbdy"></textarea>' +
       '<input type="hidden" name="hidcmdpst"><input type="hidden" name="hidpid" value="EditMessage">' +
-      '<input type="hidden" name="X-OWA-CANARY" value="token"><input type="hidden" name="hidid" value="' + id + '"></form>';
+      '<input type="hidden" name="X-OWA-CANARY" value="token"><input type="hidden" name="hidid" value="' + id + '">' +
+      (id ? '<div id="divTo"><a id="recipient">Student</a></div>' : '') + '</form>';
     const dialog = (count: number) => '<form name="addFrm" enctype="multipart/form-data"><input name="attach">' +
       '<input type="hidden" name="X-OWA-CANARY" value="token"><input type="hidden" name="hidid" value="draft=">' +
       '<input type="hidden" name="hidchk" value="version"></form><input name="hid64bitmsgid" value="draft%3D">' +
@@ -181,6 +182,52 @@ describe('mail account selection', () => {
     expect(transport.uploadOutgoingFile.mock.calls.map(([id]) => id)).toEqual(['first', 'second']);
     expect(transport.get).toHaveBeenLastCalledWith('/owa/?ae=Item&t=IPM.Note&a=Open&s=Draft&id=draft%3D');
     expect(new URLSearchParams(transport.sendMessage.mock.calls[0]![0]).get('hidid')).toBe('draft=');
+    expect(new URLSearchParams(transport.sendMessage.mock.calls[0]![0]).get('txtto')).toBe('');
+  });
+
+  it('marks Inbox items across all pages with the matching form token and keeps the selected page', async () => {
+    const listing = (page: number, count: number, unread: boolean) =>
+      '<form id="frm"><input type="hidden" name="X-OWA-CANARY" value="token-' + page + '">' +
+      '<input type="hidden" name="hidcmdpst"><td class="fld"><a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=inbox">Входящие</a>' +
+      '<span class="unrd">(' + count + ')</span></td><script>var a_sPg="' + page + '";</script><a onclick="onClkPg(2)">2</a>' +
+      '<tr style="font-weight:' + (unread ? 'bold' : 'normal') + '"><td><input name="chkmsg" value="mail-' + page + '"></td>' +
+      '<td><a onclick="onClkRdMsg()">Test</a></td></tr></form>';
+    transport.open.mockResolvedValueOnce(listing(1, 2, true));
+    transport.get.mockResolvedValueOnce(listing(2, 2, true));
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
+    await ReactTestRenderer.act(async () => await session.selectPage(2));
+    transport.get.mockResolvedValueOnce(listing(1, 2, true)).mockResolvedValueOnce(listing(2, 1, true));
+    transport.markUnread.mockResolvedValueOnce(listing(1, 1, false)).mockResolvedValueOnce(listing(2, 0, false));
+    await ReactTestRenderer.act(async () => await session.markAllRead());
+    expect(transport.markUnread.mock.calls.map(([path, body]) => [path.split('&pg=')[1], Object.fromEntries(new URLSearchParams(body))]))
+      .toEqual([['1', {'X-OWA-CANARY': 'token-1', hidcmdpst: 'markread', chkmsg: 'mail-1'}],
+        ['2', {'X-OWA-CANARY': 'token-2', hidcmdpst: 'markread', chkmsg: 'mail-2'}]]);
+    expect(session.pagination?.page).toBe(2);
+    expect(session.firstInbox?.messages[0]?.unread).toBe(false);
+    expect(session.folders[0]?.count).toBe(0);
+  });
+
+  it('saves a draft without a recipient and reopens its confirmed id for editing', async () => {
+    const composer = (id: string, value: string) => '<input id="txtsbjldr" value="Test"><textarea id="txtbdyldr">' + value + '</textarea>' +
+      '<form id="frm"><input name="txtto"><input name="txtsbj"><textarea name="txtbdy"></textarea>' +
+      '<input type="hidden" name="hidcmdpst">' +
+      '<input type="hidden" name="hidpid" value="EditMessage"><input type="hidden" name="X-OWA-CANARY" value="token">' +
+      '<input type="hidden" name="hidchk" value="change-key"><input type="hidden" name="hidid" value="' + id + '"></form>';
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
+    transport.get.mockRejectedValueOnce(new Error('Composer read failed'))
+      .mockResolvedValueOnce(composer('', '')).mockResolvedValueOnce(composer('draft=', 'Body'));
+    transport.submitDialog.mockResolvedValueOnce({html: composer('draft=', 'Body')});
+    await ReactTestRenderer.act(async () => await session.saveDraft({recipient: '', subject: 'Test', text: 'Body'}));
+    const [path, body] = transport.submitDialog.mock.calls[0]!;
+    expect(path).toBe('/owa/?ae=Item&t=IPM.Note&a=New');
+    expect(transport.get).toHaveBeenCalledTimes(2);
+    expect(transport.submitDialog).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries(new URLSearchParams(body))).toMatchObject({txtto: '', txtbdy: 'Body', hidcmdpst: 'sv'});
+    expect(transport.sendMessage).not.toHaveBeenCalled();
+    await expect(session.readDraft('draft=')).resolves.toMatchObject({id: 'draft=', subject: 'Test', text: 'Body'});
+    expect(transport.get).toHaveBeenLastCalledWith('/owa/?ae=Item&t=IPM.Note&a=Open&s=Draft&id=draft%3D');
   });
 
   it('renews during a rejected send without replaying the send command', async () => {

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import {Linking} from 'react-native';
+import {Alert, Linking} from 'react-native';
 import type {MailSummary} from '../src/Mail/OwaReader';
 
 let mockBarsLoggedIn = false;
@@ -13,9 +13,17 @@ const mockInspectRow = jest.fn();
 const mockPreviewAttachment = jest.fn();
 const mockReleaseAttachment = jest.fn();
 const mockCopy = jest.fn();
+const mockMarkAllRead = jest.fn(async () => {});
+const mockSignOut = jest.fn(async () => {});
+const mockSaveDraft = jest.fn(async (_outgoing: object) => {});
+const mockOpenAttachmentInApp = jest.fn(async (_path: string, _name: string) => {});
+const mockPickFiles = jest.fn(async () => [{id: 'picked-file', name: 'test.txt', size: 10}]);
+const mockReleaseFile = jest.fn();
 const mockNavigation = {navigate: jest.fn()};
 const attachmentRow = {id: 'test-message', subject: 'Тест вложений', sender: '', unread: false};
 let mockMessages: MailSummary[] = [attachmentRow];
+let mockFolders: {id: string; name: string; count?: number}[] = [];
+let mockFolderId: string | undefined;
 jest.mock('@react-navigation/native', () => ({useIsFocused: () => true}));
 jest.mock('react-redux', () => ({useSelector: () => ({status: 'LOADING', data: null})}));
 jest.mock('../src/Common/Globals', () => ({
@@ -28,20 +36,30 @@ jest.mock('../src/Mail/MailSession', () => ({
     busy: false,
     login: mockMailLogin,
     signIn: mockSignIn,
-    folders: [],
+    folders: mockFolders,
+    folderId: mockFolderId,
     messages: mockMessages,
     firstInbox: {messages: mockMessages},
     read: mockRead,
     sendMessage: mockSend,
+    saveDraft: mockSaveDraft,
+    pickOutgoingFiles: mockPickFiles,
+    releaseOutgoingFile: mockReleaseFile,
+    markAllRead: mockMarkAllRead,
+    signOut: mockSignOut,
     resolveRecipient: mockResolveRecipient,
     inspectRow: mockInspectRow,
     previewAttachment: mockPreviewAttachment,
+    openAttachmentInApp: mockOpenAttachmentInApp,
     releaseAttachment: mockReleaseAttachment,
   }),
 }));
 jest.mock('../src/Screens/CommonComponents/DrawerHeader', () => ({NavigationHeader: () => null}));
 jest.mock('../src/Screens/CommonComponents/AnimatedActionButton', () => 'AnimatedActionButton');
 jest.mock('../src/Ads/InlineBannerAd', () => 'InlineBannerAd');
+jest.mock('../src/Ads/useDeferredInlineAd', () => ({useDeferredInlineAd: (placement: string) => ({
+  banner: require('react').createElement('DeferredInlineBanner', {placement}),
+})}));
 jest.mock('../src/Ads/StickyBannerSlot', () => 'StickyBannerSlot');
 jest.mock('react-native-webview', () => ({WebView: 'WebView'}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView', SafeAreaProvider: 'SafeAreaProvider'}));
@@ -62,6 +80,8 @@ describe('mail entry', () => {
   beforeEach(() => {
     mockMailLogin = undefined;
     mockMessages = [attachmentRow];
+    mockFolders = [];
+    mockFolderId = undefined;
     jest.clearAllMocks();
   });
   afterEach(async () => {await ReactTestRenderer.act(() => tree?.unmount());});
@@ -113,6 +133,64 @@ describe('mail entry', () => {
     await ReactTestRenderer.act(() => button('К письму').props.onPress());
     expect(mockReleaseAttachment).toHaveBeenCalledTimes(1);
     expect(button('report.txt')).toBeDefined();
+  });
+
+  it('passes unsupported attachments to the native chooser and offers zoom on a rasterized PDF page', async () => {
+    mockMailLogin = 'mail-fixture';
+    const pdf = {kind: 'pdf', path: '/owa/attachment.ashx?test=pdf'};
+    mockRead.mockResolvedValue({subject: 'Тест вложений', sender: 'Тест', text: '', attachments: [
+      {name: 'notes.docx (1 КБ)', downloadPath: '/owa/attachment.ashx?test=docx'}, {name: 'report.pdf', preview: pdf},
+    ]});
+    mockPreviewAttachment.mockResolvedValue({kind: 'image', uri: 'file:///test.png', width: 800, height: 980, pageCount: 1});
+    await ReactTestRenderer.act(() => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
+    await ReactTestRenderer.act(async () => button('Тест вложений').props.onPress());
+    await ReactTestRenderer.act(async () => button('notes.docx (1 КБ)').props.onPress());
+    expect(mockOpenAttachmentInApp).toHaveBeenCalledWith('/owa/attachment.ashx?test=docx', 'notes.docx');
+    await ReactTestRenderer.act(async () => button('report.pdf').props.onPress());
+    await ReactTestRenderer.act(() => button('Увеличить страницу PDF').props.onPress());
+    expect(tree.root.findAllByProps({accessibilityLiveRegion: 'polite'})
+      .some(node => Array.isArray(node.props.children) && node.props.children.join('') === '150%')).toBe(true);
+  });
+
+  it('offers bulk reading only for Inbox with more than one unread message and confirms logout', async () => {
+    mockMailLogin = 'mail-fixture';
+    mockFolders = [{id: 'inbox', name: 'Входящие', count: 2}, {id: 'drafts', name: 'Черновики', count: 4}];
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await ReactTestRenderer.act(() => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
+      await ReactTestRenderer.act(async () => button('Отметить все как прочитанные').props.onPress());
+      expect(mockMarkAllRead).toHaveBeenCalledTimes(1);
+      button('Выйти из почты').props.onPress();
+      expect(mockSignOut).not.toHaveBeenCalled();
+      alert.mock.calls[0]?.[2]?.find(action => action.text === 'Выйти')?.onPress?.();
+      expect(mockSignOut).toHaveBeenCalledTimes(1);
+      mockFolderId = 'drafts';
+      await ReactTestRenderer.act(() => tree.update(<MailScreen navigation={mockNavigation}/>));
+      expect(button('Отметить все как прочитанные')).toBeUndefined();
+      mockFolderId = undefined;
+      mockFolders[0]!.count = 1;
+      await ReactTestRenderer.act(() => tree.update(<MailScreen navigation={mockNavigation}/>));
+      expect(button('Отметить все как прочитанные')).toBeUndefined();
+    } finally { alert.mockRestore(); }
+  });
+
+  it('saves an attachment-only draft through the dismiss alert and mounts the composer ad separately', async () => {
+    mockMailLogin = 'mail-fixture';
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await ReactTestRenderer.act(() => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
+      await ReactTestRenderer.act(() => button('Написать письмо').props.onPress());
+      expect(tree.root.findByProps({placement: 'inlineBannerMailCompose'})).toBeDefined();
+      await ReactTestRenderer.act(async () => button('Прикрепить файлы').props.onPress());
+      button('Закрыть письмо').props.onPress();
+      expect(alert.mock.calls[0]?.[2]).toHaveLength(3);
+      await ReactTestRenderer.act(async () => {
+        alert.mock.calls[0]?.[2]?.find(action => action.text === 'Сохранить как черновик')?.onPress?.();
+      });
+      expect(mockSaveDraft).toHaveBeenCalledWith({recipient: '', subject: '', text: '',
+        files: [{id: 'picked-file', name: 'test.txt', size: 10}]});
+      expect(mockSend).not.toHaveBeenCalled();
+    } finally { alert.mockRestore(); }
   });
 
   it('marks Prometheus mail, copies each field on request, and opens the fixed web address', async () => {

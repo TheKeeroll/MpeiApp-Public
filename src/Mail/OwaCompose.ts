@@ -1,10 +1,20 @@
 import {parse} from 'node-html-parser';
 import {URL, URLSearchParams} from 'react-native-url-polyfill';
 import {URLS} from '../Common/Constants';
-import {parseInbox} from './OwaReader';
+import {parseInbox, parseMailAttachments, type MailAttachment} from './OwaReader';
 import type {OutgoingFile} from './OwaDialogs';
 
-export type MailOutgoing = {subject: string; text: string; files?: OutgoingFile[]} & ({recipient: string} | {replyTo: string});
+export type MailOutgoing = {subject: string; text: string; files?: OutgoingFile[]} & (
+  {recipient: string; draftId?: string} | {replyTo: string}
+);
+export type MailDraft = {
+  id: string;
+  subject: string;
+  text: string;
+  recipient: string;
+  recipients: string[];
+  attachments: MailAttachment[];
+};
 export type MailSendResponse = {html: string} | {redirect: string};
 
 export const isMailAddress = (address: string) =>
@@ -46,16 +56,46 @@ export function mailReplyPath(id: string) {
   return '/owa/?ae=PreFormAction&t=IPM.Note&a=Reply&id=' + encodeURIComponent(id);
 }
 
-const composeForm = (html: string) => parse(html, {
-  blockTextElements: {script: true, noscript: true, style: true, pre: true, textarea: true},
-}).querySelector('form#frm');
+export const openDraftPath = (id: string) => '/owa/?ae=Item&t=IPM.Note&a=Open&s=Draft&id=' + encodeURIComponent(id);
 
-export function mailSendForm(html: string, outgoing: MailOutgoing) {
-  const form = composeForm(html);
+export const saveDraftPath = (draft: boolean) => '/owa/?ae=Item&t=IPM.Note&' + (draft ? 's=Draft&a=Open' : 'a=New');
+
+const composePage = (html: string) => parse(html, {
+  blockTextElements: {script: true, noscript: true, style: true, pre: true, textarea: true},
+});
+
+const composeInput = (page: ReturnType<typeof parse>, form: ReturnType<typeof parse>, name: string) =>
+  page.querySelector(`input#${name}ldr`)?.getAttribute('value') ?? form.querySelector(`input[name="${name}"]`)?.getAttribute('value') ?? '';
+
+const composeText = (page: ReturnType<typeof parse>, body: ReturnType<typeof parse>) =>
+  page.querySelector('textarea#txtbdyldr')?.text ?? body.text;
+
+const resolvedRecipients = (form: ReturnType<typeof parse>) =>
+  form.querySelectorAll('#divTo a[id], #divCc a[id], #divBcc a[id]').map(node => node.text.trim()).filter(Boolean);
+
+export function parseMailDraft(html: string, requestedId?: string): MailDraft {
+  const page = composePage(html);
+  const form = page.querySelector('form#frm');
+  const id = form?.querySelector('input[name="hidid"]')?.getAttribute('value');
+  const changeKey = form?.querySelector('input[name="hidchk"]')?.getAttribute('value');
+  const subject = form?.querySelector('input[name="txtsbj"]');
+  const text = form?.querySelector('textarea[name="txtbdy"]');
+  const recipient = form?.querySelector('input[name="txtto"]');
+  if (!form || !id || !changeKey || (requestedId && id !== requestedId) || !subject || !text || !recipient) {
+    throw new Error('Unrecognized mail draft');
+  }
+  return {id, subject: composeInput(page, form, 'txtsbj').trim(), text: composeText(page, text),
+    recipient: composeInput(page, form, 'txtto').trim(), recipients: [...new Set(resolvedRecipients(form))],
+    attachments: parseMailAttachments(form)};
+}
+
+export function mailSendForm(html: string, outgoing: MailOutgoing, action: 'send' | 'save' = 'send', preparedText?: string) {
+  const page = composePage(html);
+  const form = page.querySelector('form#frm');
   const body = form?.querySelector('textarea[name="txtbdy"]');
   const subject = form?.querySelector('input[name="txtsbj"]');
   if (!form || !body || !subject || !form.querySelector('input[name="txtto"]') ||
-      (!outgoing.text.trim() && !outgoing.files?.length)) {
+      (action === 'send' && !outgoing.text.trim() && !outgoing.files?.length && !parseMailAttachments(form).length)) {
     throw new Error('Unrecognized mail composer');
   }
   const fields = Object.fromEntries(form.querySelectorAll('input[type="hidden"][name]').map(input =>
@@ -64,17 +104,22 @@ export function mailSendForm(html: string, outgoing: MailOutgoing) {
     throw new Error('Missing OWA composer state');
   }
   const reply = 'replyTo' in outgoing;
-  const recipient = reply ? '' : outgoing.recipient.trim();
-  if (reply ? !fields.hidid || fields.hidid === outgoing.replyTo || !fields.hidchk || !form.querySelector('#divTo a') : !isMailAddress(recipient)) {
+  const draftId = 'draftId' in outgoing ? outgoing.draftId : undefined;
+  const recipientField = reply ? '' : (preparedText === undefined ? outgoing.recipient : composeInput(page, form, 'txtto')).trim();
+  const resolved = !!form.querySelector('#divTo a, #divCc a, #divBcc a');
+  if ((reply && (!fields.hidid || fields.hidid === outgoing.replyTo || !fields.hidchk || !resolved)) ||
+      (draftId && (fields.hidid !== draftId || !fields.hidchk)) ||
+      (action === 'send' && !reply && !(isMailAddress(recipientField) || (resolved && !recipientField)))) {
     throw new Error('Mail recipient is missing');
   }
-  const quote = reply ? body.text.trim() : '';
-  const text = quote ? `${outgoing.text}\n\n${quote}` : outgoing.text;
+  const quote = reply && preparedText === undefined ? composeText(page, body).trim() : '';
+  const text = preparedText ?? (quote ? `${outgoing.text}\n\n${quote}` : outgoing.text);
   const originalSubject = outgoing.subject.trim();
-  const replySubject = subject.getAttribute('value')?.trim() ||
+  const replySubject = composeInput(page, form, 'txtsbj').trim() ||
     (/^(?:re|ответ):/iu.test(originalSubject) ? originalSubject : `Re: ${originalSubject}`);
-  return new URLSearchParams({...fields, hidcmdpst: 'snd',
-    txtto: recipient, txtcc: '', txtbcc: '', txtsbj: (reply ? replySubject : originalSubject).slice(0, 255),
+  return new URLSearchParams({...fields, hidcmdpst: action === 'save' ? 'sv' : 'snd',
+    txtto: recipientField, txtcc: draftId ? composeInput(page, form, 'txtcc') : '', txtbcc: draftId ? composeInput(page, form, 'txtbcc') : '',
+    txtsbj: (reply ? replySubject : originalSubject).slice(0, 255),
     txtbdy: text.replace(/\r\n|\r|\n/g, '\r\n')}).toString();
 }
 
@@ -90,7 +135,7 @@ export function mailActionRedirect(location: string, action: 'send' | 'reply') {
 }
 
 export function confirmMailSent(html: string, path?: string) {
-  if (composeForm(html)?.querySelector('textarea[name="txtbdy"]')) {
+  if (composePage(html).querySelector('form#frm textarea[name="txtbdy"]')) {
     throw Object.assign(new Error('OWA returned the composer after sending'), {code: 'MAIL_SEND_REJECTED'});
   }
   return parseInbox(html, path);

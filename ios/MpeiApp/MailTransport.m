@@ -22,6 +22,7 @@ static const NSUInteger MailOutgoingLimit = 10 * 1024 * 1024;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *outgoingFiles;
 @property(nonatomic, copy) RCTPromiseResolveBlock pickerResolve;
 @property(nonatomic, copy) RCTPromiseRejectBlock pickerReject;
+@property(nonatomic, strong) UIDocumentInteractionController *attachmentInteraction;
 @end
 
 @implementation MailTransport
@@ -258,7 +259,8 @@ RCT_EXPORT_METHOD(uploadOutgoingFile:(NSString *)identifier form:(NSString *)for
 RCT_EXPORT_METHOD(submitDialog:(NSString *)path form:(NSString *)form
                   resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
-  BOOL allowed = [path isEqualToString:@"/owa/?ae=PreFormAction&t=IPM.Note&a=Attach"] ||
+  BOOL allowed = [@[@"/owa/?ae=PreFormAction&t=IPM.Note&a=Attach", @"/owa/?ae=Item&t=IPM.Note&a=New",
+    @"/owa/?ae=Item&t=IPM.Note&s=Draft&a=Open"] containsObject:path] ||
     [path rangeOfString:@"^/owa/\\?ae=(Dialog&t=IPF\\.Note&a=Move|PreFormAction&a=Move&t=IPF\\.Note)&fid=[a-zA-Z0-9._~%!-]+$"
                  options:NSRegularExpressionSearch].location != NSNotFound;
   if (!allowed) {
@@ -424,11 +426,10 @@ didFinishDownloadingToURL:(NSURL *)location
   return preview;
 }
 
-RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind encoding:(NSString *)encoding
-                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+- (void)downloadAttachment:(NSString *)path kind:(NSString *)kind
+                 receive:(void (^)(NSURL *, NSURLResponse *))receive reject:(RCTPromiseRejectBlock)reject
 {
-  if (!self.session || ![path hasPrefix:@"/owa/attachment.ashx?"] || path.length > 8192 ||
-      ![@[@"image", @"pdf", @"text"] containsObject:kind]) {
+  if (!self.session || ![path hasPrefix:@"/owa/attachment.ashx?"] || path.length > 8192) {
     reject(@"MAIL_REQUEST", @"Invalid attachment request", nil);
     return;
   }
@@ -466,13 +467,73 @@ RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind encod
           reject(@"MAIL_NETWORK", @"Attachment unavailable", nil);
           return;
         }
-        NSDictionary *preview = [self attachmentAt:location response:response kind:kind encoding:encoding];
-        if (preview) resolve(preview);
-        else reject(@"MAIL_RESPONSE", @"Invalid attachment", nil);
+        receive(location, response);
       });
     }];
   self.attachmentTask.taskDescription = kind;
   [self.attachmentTask resume];
+}
+
+RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind encoding:(NSString *)encoding
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  if (![@[@"image", @"pdf", @"text"] containsObject:kind]) {
+    reject(@"MAIL_REQUEST", @"Invalid attachment type", nil);
+    return;
+  }
+  [self downloadAttachment:path kind:kind receive:^(NSURL *location, NSURLResponse *response) {
+    NSDictionary *preview = [self attachmentAt:location response:response kind:kind encoding:encoding];
+    if (preview) resolve(preview);
+    else reject(@"MAIL_RESPONSE", @"Invalid attachment", nil);
+  } reject:reject];
+}
+
+RCT_EXPORT_METHOD(openAttachmentInApp:(NSString *)path name:(NSString *)name
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  [self downloadAttachment:path kind:@"external" receive:^(NSURL *location, NSURLResponse *response) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *cache = [files URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *parent = [cache URLByAppendingPathComponent:@"mail-open-in" isDirectory:YES];
+    NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-24 * 60 * 60];
+    for (NSURL *entry in [files contentsOfDirectoryAtURL:parent includingPropertiesForKeys:@[NSURLCreationDateKey]
+                                                options:0 error:NULL]) {
+      NSDate *created = nil;
+      [entry getResourceValue:&created forKey:NSURLCreationDateKey error:NULL];
+      if (created && [created compare:cutoff] == NSOrderedAscending) [files removeItemAtURL:entry error:NULL];
+    }
+    NSMutableCharacterSet *unsafe = [NSCharacterSet.controlCharacterSet mutableCopy];
+    [unsafe addCharactersInString:@"/\\:"];
+    NSString *safeName = [[name componentsSeparatedByCharactersInSet:unsafe] componentsJoinedByString:@"_"];
+    NSMutableCharacterSet *nameEdges = [NSCharacterSet.whitespaceAndNewlineCharacterSet mutableCopy];
+    [nameEdges addCharactersInString:@"."];
+    safeName = [safeName stringByTrimmingCharactersInSet:nameEdges];
+    if (safeName.length > 70) {
+      safeName = [safeName substringWithRange:[safeName rangeOfComposedCharacterSequencesForRange:
+        NSMakeRange(safeName.length - 70, 70)]];
+    }
+    NSURL *directory = [parent URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *file = [directory URLByAppendingPathComponent:safeName.length ? safeName : @"attachment"];
+    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
+        ![files moveItemAtURL:location toURL:file error:NULL]) {
+      [files removeItemAtURL:directory error:NULL];
+      reject(@"MAIL_RESPONSE", @"Unable to prepare the attachment", nil);
+      return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      UIView *view = RCTPresentedViewController().view;
+      UIDocumentInteractionController *interaction = [UIDocumentInteractionController interactionControllerWithURL:file];
+      self.attachmentInteraction = interaction;
+      CGRect anchor = CGRectMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds), 1, 1);
+      if (view.window && [interaction presentOpenInMenuFromRect:anchor inView:view animated:YES]) {
+        resolve(nil);
+      } else {
+        self.attachmentInteraction = nil;
+        dispatch_async(self.methodQueue, ^{ [files removeItemAtURL:directory error:NULL]; });
+        reject(@"MAIL_OPEN_IN", @"No application can open the attachment", nil);
+      }
+    });
+  } reject:reject];
 }
 
 RCT_EXPORT_METHOD(releaseAttachment:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
