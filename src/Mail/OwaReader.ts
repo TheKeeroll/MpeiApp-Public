@@ -31,7 +31,6 @@ export type MailListing = {
   pagination?: {page: number; pages: number[]; path: string};
   unreadForm?: Record<string, string>;
   isDeleted?: boolean;
-  junkAction?: 'junk' | 'notjunk';
 };
 
 const cleanLabel = (label: string) => label.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '').replace(/\s+/gu, ' ').trim();
@@ -109,10 +108,6 @@ export const parseInbox = (html: string, path = '/owa/'): MailListing => {
   const result: MailListing = {messages: [...messages.values()], folders: [...folders.values()]};
   const deletedFlag = /\ba_iIsDlFld\s*=\s*['"]?([01])\b/u.exec(html)?.[1];
   if (deletedFlag !== undefined) result.isDeleted = deletedFlag === '1';
-  const junkAction = page.querySelectorAll('[onclick]').map(node =>
-    /\bonClkTb\(\s*['"](notjunk|junk)['"]\s*\)/u.exec(node.getAttribute('onclick') ?? '')?.[1],
-  ).find(action => action === 'junk' || action === 'notjunk');
-  if (junkAction === 'junk' || junkAction === 'notjunk') result.junkAction = junkAction;
   const listPath = folderPath(path) ?? result.folders.find(folder => isInboxFolder(folder.name))?.path;
   const current = Number(/\ba_sPg\s*=\s*["'](\d+)["']/u.exec(html)?.[1]) || 1;
   const pages = [...new Set([current, ...page.querySelectorAll('[onclick]').flatMap(node => {
