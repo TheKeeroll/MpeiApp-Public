@@ -1,13 +1,17 @@
 package com.mpeiapp
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Log
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -18,9 +22,11 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.JavaNetCookieJar
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.Response
 import okio.buffer
 import okio.sink
@@ -34,6 +40,7 @@ import java.nio.charset.CharacterCodingException
 import java.security.KeyStore
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -48,14 +55,140 @@ class MailTransportPackage : ReactPackage {
 }
 
 private class MailTransport(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+    private data class OutgoingFile(val file: File, val name: String)
     private val executor = Executors.newSingleThreadExecutor()
     private val previewDirectory = File(context.cacheDir, "mail-preview")
+    private val outgoingDirectory = File(context.cacheDir, "mail-outgoing")
+    private val outgoingFiles = mutableMapOf<String, OutgoingFile>()
+    private var picker: Promise? = null
     private val savedSignIn = AtomicFile(File(context.noBackupFilesDir, "mail-sign-in"))
     private var session: OkHttpClient? = null
     private var pdfFile: File? = null
     private var pdfPageFile: File? = null
 
     override fun getName() = "MpeiMailTransport"
+
+    init {
+        outgoingDirectory.listFiles()?.forEach { it.delete() }
+        context.addActivityEventListener(object : BaseActivityEventListener() {
+            override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+                if (requestCode != PICK_MAIL_FILES) return
+                val promise = picker ?: return
+                picker = null
+                if (resultCode != Activity.RESULT_OK || data == null) {
+                    promise.resolve(Arguments.createArray())
+                    return
+                }
+                val clip = data.clipData
+                val uris = if (clip == null) listOfNotNull(data.data)
+                    else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                executor.execute { stageFiles(context, uris.distinct(), promise) }
+            }
+        })
+    }
+
+    @ReactMethod
+    fun pickOutgoingFiles(promise: Promise) {
+        val activity = reactApplicationContext.currentActivity
+        if (activity == null) {
+            promise.reject("MAIL_FILES", "No document picker activity")
+            return
+        }
+        activity.runOnUiThread {
+            if (picker != null) {
+                promise.reject("MAIL_FILES", "Document picker already open")
+                return@runOnUiThread
+            }
+            try {
+                picker = promise
+                activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, PICK_MAIL_FILES)
+            } catch (_: Exception) {
+                picker = null
+                promise.reject("MAIL_FILES", "Could not open document picker")
+            }
+        }
+    }
+
+    private fun stageFiles(context: ReactApplicationContext, uris: List<Uri>, promise: Promise) {
+        val staged = mutableListOf<String>()
+        try {
+            require(uris.size + outgoingFiles.size <= MAX_OUTGOING_FILES)
+            var remaining = MAX_OUTGOING_BYTES - outgoingFiles.values.sumOf { it.file.length() }
+            val resolver = context.contentResolver
+            val result = Arguments.createArray()
+            check(outgoingDirectory.isDirectory || outgoingDirectory.mkdirs())
+            for (uri in uris) {
+                require(uri.scheme == "content")
+                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "attachment"
+                val id = UUID.randomUUID().toString()
+                val file = File(outgoingDirectory, id)
+                outgoingFiles[id] = OutgoingFile(file, name)
+                staged.add(id)
+                checkNotNull(resolver.openInputStream(uri)).use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            remaining -= count
+                            require(remaining >= 0)
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                result.pushMap(Arguments.createMap().apply {
+                    putString("id", id)
+                    putString("name", name)
+                    putDouble("size", file.length().toDouble())
+                })
+            }
+            promise.resolve(result)
+        } catch (_: Exception) {
+            staged.forEach { outgoingFiles.remove(it)?.file?.delete() }
+            promise.reject("MAIL_FILES", "Could not import selected files within the attachment limit")
+        }
+    }
+
+    @ReactMethod
+    fun releaseOutgoingFile(id: String) = executor.execute {
+        outgoingFiles.remove(id)?.file?.delete()
+    }
+
+    @ReactMethod
+    fun uploadOutgoingFile(id: String, form: String, promise: Promise) = executor.execute {
+        resolve(promise) {
+            val active = session ?: error("No active mail session")
+            val file = outgoingFiles[id] ?: error("Attachment unavailable")
+            val url = (ORIGIN + ADD_ATTACHMENT_PATH).toHttpUrl()
+            val fields = ("https://mail.mpei.ru/?" + form).toHttpUrl()
+            val cookie = active.cookieJar.loadForRequest(url).firstOrNull { it.name == "UserContext" }?.value
+            val parts = MultipartBody.Builder().setType(MultipartBody.FORM)
+            for (name in fields.queryParameterNames) {
+                val value = fields.queryParameter(name) ?: ""
+                parts.addFormDataPart(name, if (name == "hidcanary") cookie ?: value else value)
+            }
+            parts.addFormDataPart("attach", file.name, file.file.asRequestBody("application/octet-stream".toMediaType()))
+            messageAction(active, Request.Builder().url(url).header("Origin", ORIGIN)
+                .header("Referer", ORIGIN + "/owa/?ae=Dialog&t=Attach").post(parts.build()).build())
+        }
+    }
+
+    @ReactMethod
+    fun submitDialog(path: String, form: String, promise: Promise) = executor.execute {
+        resolve(promise) {
+            val active = session ?: error("No active mail session")
+            require(path == ATTACH_PATH || listOf(MOVE_PICK_PATH, MOVE_PATH).any {
+                path.startsWith(it) && path.removePrefix(it).matches(ENCODED_MESSAGE_ID)
+            })
+            messageAction(active, postForm(active, path, form, "/owa/"))
+        }
+    }
 
     @ReactMethod
     fun loadSignInPreference(promise: Promise) = executor.execute {
@@ -238,6 +371,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
             try {
                 val download = Request.Builder().url(ORIGIN + path).header("Referer", ORIGIN + "/owa/").build()
                 active.newCall(download).execute().use { response ->
+                    if (response.code == 440 || isLogonPage(redirectTarget(response))) throw MailHttpError(401)
                     if (!response.isSuccessful) throw MailHttpError(response.code)
                     val body = response.body ?: error("Empty attachment")
                     val contentType = body.contentType()
@@ -346,6 +480,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     private fun read(active: OkHttpClient, path: String): String = request(active, path).use(::readHtml)
 
     private fun readHtml(response: Response): String {
+        if (response.code == 440 || isLogonPage(redirectTarget(response))) throw MailHttpError(401)
         if (!response.isSuccessful) throw MailHttpError(response.code)
         val body = response.body ?: error("Empty response")
         val source = body.source()
@@ -388,6 +523,13 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         private const val ORIGIN = "https://mail.mpei.ru"
         private const val LOGON_PAGE = "$ORIGIN/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2"
         private const val SEND_PATH = "/owa/?ae=PreFormAction&t=IPM.Note&a=Send"
+        private const val ATTACH_PATH = "/owa/?ae=PreFormAction&t=IPM.Note&a=Attach"
+        private const val ADD_ATTACHMENT_PATH = "/owa/?ae=Dialog&t=Attach&a=Add"
+        private const val MOVE_PICK_PATH = "/owa/?ae=Dialog&t=IPF.Note&a=Move&fid="
+        private const val MOVE_PATH = "/owa/?ae=PreFormAction&a=Move&t=IPF.Note&fid="
+        private const val PICK_MAIL_FILES = 27041
+        private const val MAX_OUTGOING_FILES = 10
+        private const val MAX_OUTGOING_BYTES = 10L * 1024 * 1024
         private const val REPLY_PATH = "/owa/?ae=PreFormAction&t=IPM.Note&a=Reply&id="
         private val ENCODED_MESSAGE_ID = Regex("[a-zA-Z0-9._~%!-]+")
         private const val SIGN_IN_KEY = "com.mpeiapp.mail.sign-in"

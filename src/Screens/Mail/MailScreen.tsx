@@ -241,6 +241,23 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
     }
   };
 
+  const restoreTo = message && session.originalFolder?.(message.row.id);
+  const changeDeleted = async () => {
+    if (!message || opening || session.busy) return;
+    setOpening(true);
+    setError('');
+    try {
+      await session.changeDeleted(message.row.id);
+      closeMessage();
+      setFeedback(session.inDeleted ? 'Письмо восстановлено.' : 'Письмо перемещено в «Удалённые».');
+    } catch (failure) {
+      setError((failure as {code?: string})?.code === 'MAIL_RENEWED' ? 'Сеанс почты восстановлен. Повторите действие.'
+        : session.inDeleted ? 'Не удалось восстановить письмо.' : 'Не удалось подтвердить удаление письма.');
+    } finally {
+      setOpening(false);
+    }
+  };
+
   const notice = error || session.error;
   const mainInbox = !attachment && !message && !compose;
   const detail = message?.detail;
@@ -307,6 +324,10 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
               {session.canMarkUnread && <MailButton label="Пометить непрочитанным" icon="email-mark-as-unread" quiet iconOnly
                 disabled={opening || session.busy} onPress={() => void markUnread()}/>}
             </View>
+            {session.inDeleted ? restoreTo ? (
+              <MailButton label="Восстановить" icon="restore" disabled={opening || session.busy} onPress={() => void changeDeleted()}/>
+            ) : <Text style={{color: colors.text}}>Исходная папка неизвестна. Переместить письмо можно в веб-почте.</Text>
+            : <MailButton label="Удалить" icon="delete-outline" disabled={opening || session.busy} onPress={() => void changeDeleted()}/>}
             <View style={[styles.card, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 18)}]}>
               <Text accessibilityRole="header" style={[styles.heading, {color: colors.text}]}>
                 {detail.subject || message.row.subject || 'Без темы'}
