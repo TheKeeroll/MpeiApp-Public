@@ -2,8 +2,9 @@ import {parse} from 'node-html-parser';
 import {URL, URLSearchParams} from 'react-native-url-polyfill';
 import {URLS} from '../Common/Constants';
 import {parseInbox} from './OwaReader';
+import type {OutgoingFile} from './OwaDialogs';
 
-export type MailOutgoing = {subject: string; text: string} & ({recipient: string} | {replyTo: string});
+export type MailOutgoing = {subject: string; text: string; files?: OutgoingFile[]} & ({recipient: string} | {replyTo: string});
 export type MailSendResponse = {html: string} | {redirect: string};
 
 export const isMailAddress = (address: string) =>
@@ -53,7 +54,8 @@ export function mailSendForm(html: string, outgoing: MailOutgoing) {
   const form = composeForm(html);
   const body = form?.querySelector('textarea[name="txtbdy"]');
   const subject = form?.querySelector('input[name="txtsbj"]');
-  if (!form || !body || !subject || !form.querySelector('input[name="txtto"]') || !outgoing.text.trim()) {
+  if (!form || !body || !subject || !form.querySelector('input[name="txtto"]') ||
+      (!outgoing.text.trim() && !outgoing.files?.length)) {
     throw new Error('Unrecognized mail composer');
   }
   const fields = Object.fromEntries(form.querySelectorAll('input[type="hidden"][name]').map(input =>

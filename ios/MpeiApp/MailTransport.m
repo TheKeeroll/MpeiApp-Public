@@ -1,7 +1,10 @@
 #import <React/RCTBridgeModule.h>
+#import <React/RCTUtils.h>
 #import <CoreFoundation/CFStringEncodingExt.h>
 #import <ImageIO/ImageIO.h>
 #import <Security/Security.h>
+#import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <string.h>
 
 static const NSUInteger MailAttachmentLimit = 12 * 1024 * 1024;
@@ -9,17 +12,37 @@ static const NSUInteger MailTextLimit = 256 * 1024;
 static NSString *const MailOrigin = @"https://mail.mpei.ru";
 static NSString *const MailLogonPage = @"https://mail.mpei.ru/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2";
 static NSString *const MailSendPath = @"/owa/?ae=PreFormAction&t=IPM.Note&a=Send";
+static NSString *const MailAttachmentAddPath = @"/owa/?ae=Dialog&t=Attach&a=Add";
+static const NSUInteger MailOutgoingLimit = 10 * 1024 * 1024;
 
-@interface MailTransport : NSObject <RCTBridgeModule, NSURLSessionDownloadDelegate>
+@interface MailTransport : NSObject <RCTBridgeModule, NSURLSessionDownloadDelegate, UIDocumentPickerDelegate>
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, strong) NSURLSessionDownloadTask *attachmentTask;
 @property(nonatomic) NSUInteger attachmentGeneration;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *outgoingFiles;
+@property(nonatomic, copy) RCTPromiseResolveBlock pickerResolve;
+@property(nonatomic, copy) RCTPromiseRejectBlock pickerReject;
 @end
 
 @implementation MailTransport
 RCT_EXPORT_MODULE(MpeiMailTransport)
 
 + (BOOL)requiresMainQueueSetup { return NO; }
+
+- (NSURL *)outgoingDirectory
+{
+  NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+  return [cache URLByAppendingPathComponent:@"mail-outgoing" isDirectory:YES];
+}
+
+- (instancetype)init
+{
+  if ((self = [super init])) {
+    _outgoingFiles = [NSMutableDictionary dictionary];
+    [NSFileManager.defaultManager removeItemAtURL:[self outgoingDirectory] error:NULL];
+  }
+  return self;
+}
 
 - (dispatch_queue_t)methodQueue
 {
@@ -119,6 +142,132 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
   return request;
 }
 
+RCT_EXPORT_METHOD(pickOutgoingFiles:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIViewController *presenter = RCTPresentedViewController();
+    if (!presenter || self.pickerResolve) {
+      reject(@"MAIL_FILES", @"Could not open document picker", nil);
+      return;
+    }
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+    picker.allowsMultipleSelection = YES;
+    picker.delegate = self;
+    self.pickerResolve = resolve;
+    self.pickerReject = reject;
+    [presenter presentViewController:picker animated:YES completion:nil];
+  });
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller
+{
+  RCTPromiseResolveBlock resolve = self.pickerResolve;
+  self.pickerResolve = nil;
+  self.pickerReject = nil;
+  if (resolve) resolve(@[]);
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
+{
+  RCTPromiseResolveBlock resolve = self.pickerResolve;
+  RCTPromiseRejectBlock reject = self.pickerReject;
+  self.pickerResolve = nil;
+  self.pickerReject = nil;
+  if (!resolve || !reject) return;
+  dispatch_async(self.methodQueue, ^{
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *directory = [self outgoingDirectory];
+    NSMutableArray *picked = [NSMutableArray array];
+    unsigned long long bytes = 0;
+    for (NSDictionary *file in self.outgoingFiles.allValues) bytes += [file[@"size"] unsignedLongLongValue];
+    BOOL valid = urls.count + self.outgoingFiles.count <= 10 &&
+      [manager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+    for (NSURL *url in urls) {
+      if (!valid) break;
+      NSNumber *size = nil;
+      NSNumber *regular = nil;
+      [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+      [url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL];
+      bytes += size.unsignedLongLongValue;
+      NSString *identifier = NSUUID.UUID.UUIDString;
+      NSURL *target = [directory URLByAppendingPathComponent:identifier];
+      valid = size && regular.boolValue && bytes <= MailOutgoingLimit &&
+        [manager copyItemAtURL:url toURL:target error:NULL];
+      if (!valid) break;
+      NSString *name = url.lastPathComponent.length ? url.lastPathComponent : @"attachment";
+      self.outgoingFiles[identifier] = @{@"url": target, @"name": name, @"size": size};
+      [picked addObject:@{@"id": identifier, @"name": name, @"size": size}];
+    }
+    if (valid) resolve(picked);
+    else {
+      for (NSDictionary *file in picked) [self removeOutgoingFile:file[@"id"]];
+      reject(@"MAIL_FILES", @"Could not import selected files within the attachment limit", nil);
+    }
+  });
+}
+
+- (void)removeOutgoingFile:(NSString *)identifier
+{
+  NSURL *url = self.outgoingFiles[identifier][@"url"];
+  if (url) [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
+  [self.outgoingFiles removeObjectForKey:identifier];
+}
+
+RCT_EXPORT_METHOD(releaseOutgoingFile:(NSString *)identifier)
+{
+  [self removeOutgoingFile:identifier];
+}
+
+static void AppendMailPart(NSMutableData *target, NSString *text)
+{
+  [target appendData:[text dataUsingEncoding:NSUTF8StringEncoding]];
+}
+
+RCT_EXPORT_METHOD(uploadOutgoingFile:(NSString *)identifier form:(NSString *)form
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  NSDictionary *file = self.outgoingFiles[identifier];
+  NSData *content = file ? [NSData dataWithContentsOfURL:file[@"url"]] : nil;
+  NSMutableURLRequest *request = [self postForm:form path:MailAttachmentAddPath referer:@"/owa/?ae=Dialog&t=Attach"];
+  if (!content || content.length > MailOutgoingLimit || !request) {
+    reject(@"MAIL_FILES", @"Attachment unavailable", nil);
+    return;
+  }
+  NSString *urlEncoded = [[NSString alloc] initWithData:request.HTTPBody encoding:NSUTF8StringEncoding];
+  NSURLComponents *query = [NSURLComponents new];
+  query.percentEncodedQuery = [urlEncoded stringByReplacingOccurrencesOfString:@"+" withString:@"%20"];
+  NSString *boundary = NSUUID.UUID.UUIDString;
+  NSMutableData *data = [NSMutableData data];
+  for (NSURLQueryItem *item in query.queryItems) {
+    if ([item.name rangeOfString:@"^[A-Za-z0-9_-]+$" options:NSRegularExpressionSearch].location == NSNotFound) continue;
+    AppendMailPart(data, [NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"%@\"\r\n\r\n%@\r\n",
+      boundary, item.name, item.value ?: @""]);
+  }
+  NSString *name = file[@"name"];
+  name = [[name componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"\r\n\"\\"]]
+    componentsJoinedByString:@"_"];
+  AppendMailPart(data, [NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"attach\"; filename=\"%@\"\r\nContent-Type: application/octet-stream\r\n\r\n",
+    boundary, name]);
+  [data appendData:content];
+  AppendMailPart(data, [NSString stringWithFormat:@"\r\n--%@--\r\n", boundary]);
+  request.HTTPBody = data;
+  [request setValue:[@"multipart/form-data; boundary=" stringByAppendingString:boundary] forHTTPHeaderField:@"Content-Type"];
+  [self messageAction:request resolve:resolve reject:reject];
+}
+
+RCT_EXPORT_METHOD(submitDialog:(NSString *)path form:(NSString *)form
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  BOOL allowed = [path isEqualToString:@"/owa/?ae=PreFormAction&t=IPM.Note&a=Attach"] ||
+    [path rangeOfString:@"^/owa/\\?ae=(Dialog&t=IPF\\.Note&a=Move|PreFormAction&a=Move&t=IPF\\.Note)&fid=[a-zA-Z0-9._~%!-]+$"
+                 options:NSRegularExpressionSearch].location != NSNotFound;
+  if (!allowed) {
+    reject(@"MAIL_REQUEST", @"Invalid mail dialog request", nil);
+    return;
+  }
+  [self messageAction:[self postForm:form path:path referer:@"/owa/"] resolve:resolve reject:reject];
+}
+
 - (NSURL *)redirectTarget:(NSHTTPURLResponse *)response
 {
   if (response.statusCode != 302 && response.statusCode != 303) return nil;
@@ -140,7 +289,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
 {
   if (![response isKindOfClass:NSHTTPURLResponse.class]) return NO;
   NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
-  return http.statusCode == 401 || [self isLogonPage:[self redirectTarget:http]];
+  return http.statusCode == 401 || http.statusCode == 440 || [self isLogonPage:[self redirectTarget:http]];
 }
 
 - (void)read:(NSString *)path resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
@@ -156,6 +305,10 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
       return;
     }
     NSInteger status = ((NSHTTPURLResponse *)response).statusCode;
+    if ([self requiresSignIn:response]) {
+      reject(@"MAIL_HTTP_401", @"The mail session has expired", nil);
+      return;
+    }
     if (status < 200 || status >= 300) {
       reject([NSString stringWithFormat:@"MAIL_HTTP_%ld", (long)status], @"Mail server returned an error", nil);
       return;
@@ -297,6 +450,10 @@ RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind encod
         }
         BOOL oversize = [self.attachmentTask.taskDescription isEqualToString:@"oversize"];
         self.attachmentTask = nil;
+        if ([self requiresSignIn:response]) {
+          reject(@"MAIL_HTTP_401", @"The mail session has expired", nil);
+          return;
+        }
         NSNumber *size = nil;
         [location getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
         NSUInteger limit = [kind isEqualToString:@"text"] ? MailTextLimit : MailAttachmentLimit;
@@ -393,6 +550,10 @@ RCT_EXPORT_METHOD(markUnread:(NSString *)path form:(NSString *)form
         return;
       }
       NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+      if ([self requiresSignIn:http]) {
+        reject(@"MAIL_HTTP_401", @"The mail session has expired", nil);
+        return;
+      }
       if ([[self redirectTarget:http].path isEqualToString:@"/owa/"]) {
         [self read:path resolve:resolve reject:reject];
         return;

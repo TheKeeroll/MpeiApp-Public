@@ -1,18 +1,22 @@
 import React from 'react';
 import {ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {TextInput, useTheme} from 'react-native-paper';
-import {SafeAreaView} from 'react-native-safe-area-context';
+import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {useMailSession} from '../../Mail/MailSession';
 import {isMailAddress} from '../../Mail/OwaCompose';
+import type {OutgoingFile} from '../../Mail/OwaDialogs';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
 import {accentForeground, MailButton, MailIcon, mailInputTheme} from './MailControls';
 
 export type MailReply = {id: string; sender: string; subject: string};
+const ModalSafeArea = Platform.OS === 'ios' ? SafeAreaProvider : React.Fragment;
 
 const sendError = (error: unknown) => {
   switch ((error as {code?: string})?.code) {
     case 'MAIL_COMPOSE': return 'Не удалось подготовить письмо. Попробуйте ещё раз.';
+    case 'MAIL_UPLOAD': return 'Не удалось прикрепить файлы. Сохранённое письмо можно проверить в «Черновиках».';
+    case 'MAIL_RENEWED': return 'Сеанс почты восстановлен. Повторите отправку.';
     case 'MAIL_SEND_REJECTED': return 'Почта отклонила отправку. Проверьте адрес получателя.';
     case 'MAIL_HTTP_401': return 'Сеанс почты истёк. Войдите в почту снова.';
     default: return 'Не удалось подтвердить отправку. Проверьте папку «Отправленные» перед повтором.';
@@ -21,22 +25,61 @@ const sendError = (error: unknown) => {
 
 export default function MailCompose({reply, onClose, onSent}: {reply?: MailReply; onClose: () => void; onSent: () => void}) {
   const {colors} = useTheme<CustomTheme>();
-  const {firstInbox, resolveRecipient, sendMessage} = useMailSession();
+  const {firstInbox, resolveRecipient, sendMessage, pickOutgoingFiles, releaseOutgoingFile} = useMailSession();
   const [recipient, setRecipient] = React.useState('');
   const [subject, setSubject] = React.useState('');
   const [text, setText] = React.useState('');
   const [expanded, setExpanded] = React.useState(false);
   const [error, setError] = React.useState('');
-  const [working, setWorking] = React.useState<'lookup' | 'send'>();
+  const [working, setWorking] = React.useState<'lookup' | 'send' | 'pick'>();
+  const [files, setFiles] = React.useState<OutgoingFile[]>([]);
+  const staged = React.useRef<OutgoingFile[]>([]);
+  const mounted = React.useRef(false);
   const pending = React.useRef(false);
   const contacts = firstInbox?.messages.filter(row => row.sender) ?? [];
   const theme = mailInputTheme(colors);
   const title = reply ? 'Ответить' : 'Новое письмо';
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      staged.current.forEach(file => releaseOutgoingFile(file.id));
+      staged.current = [];
+    };
+  }, [releaseOutgoingFile]);
+
+  const attachFiles = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    Keyboard.dismiss();
+    setWorking('pick');
+    setError('');
+    try {
+      const selected = await pickOutgoingFiles();
+      if (!mounted.current) {
+        selected.forEach(file => releaseOutgoingFile(file.id));
+        return;
+      }
+      staged.current = [...staged.current, ...selected];
+      setFiles(staged.current);
+    } catch {
+      if (mounted.current) setError('Не удалось добавить файлы. Можно прикрепить до 10 файлов общим размером до 10 МБ.');
+    } finally {
+      pending.current = false;
+      if (mounted.current) setWorking(undefined);
+    }
+  };
+
+  const removeFile = (id: string) => {
+    releaseOutgoingFile(id);
+    staged.current = staged.current.filter(file => file.id !== id);
+    setFiles(staged.current);
+  };
 
   const dismiss = () => {
     if (pending.current) return;
-    if (text.trim() || subject.trim()) {
-      Alert.alert('Закрыть письмо?', 'Введённый текст будет удалён.', [
+    if (text.trim() || subject.trim() || files.length) {
+      Alert.alert('Закрыть письмо?', 'Содержимое письма будет удалено.', [
         {text: 'Продолжить писать', style: 'cancel'},
         {text: 'Закрыть', style: 'destructive', onPress: onClose},
       ]);
@@ -61,7 +104,7 @@ export default function MailCompose({reply, onClose, onSent}: {reply?: MailReply
     }
   };
 
-  const canSend = !!text.trim() && (reply !== undefined || isMailAddress(recipient.trim()));
+  const canSend = (!!text.trim() || files.length > 0) && (reply !== undefined || isMailAddress(recipient.trim()));
   const submit = async () => {
     if (pending.current || !canSend) return;
     pending.current = true;
@@ -69,7 +112,8 @@ export default function MailCompose({reply, onClose, onSent}: {reply?: MailReply
     setError('');
     Keyboard.dismiss();
     try {
-      await sendMessage(reply ? {replyTo: reply.id, subject: reply.subject, text} : {recipient: recipient.trim(), subject, text});
+      const outgoing = reply ? {replyTo: reply.id, subject: reply.subject, text} : {recipient: recipient.trim(), subject, text};
+      await sendMessage({...outgoing, ...(files.length > 0 && {files})});
       onSent();
     } catch (failure) {
       setError(sendError(failure));
@@ -81,6 +125,7 @@ export default function MailCompose({reply, onClose, onSent}: {reply?: MailReply
 
   return (
     <Modal animationType="slide" presentationStyle="fullScreen" onRequestClose={dismiss}>
+      <ModalSafeArea>
       <SafeAreaView style={[styles.screen, {backgroundColor: colors.background}]}>
         <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={[styles.header, {borderBottomColor: withOpacity(colors.text, 16)}]}>
@@ -124,6 +169,14 @@ export default function MailCompose({reply, onClose, onSent}: {reply?: MailReply
             </>}
             <TextInput testID="mail-body" theme={theme} mode="outlined" label="Текст письма" value={text} onChangeText={setText}
               textColor={colors.text} editable={!working} multiline style={styles.message}/>
+            <MailButton label="Прикрепить файлы" icon="paperclip" disabled={!!working || files.length >= 10}
+              onPress={() => void attachFiles()}/>
+            {files.map(file => <View key={file.id} style={styles.file}>
+              <MailIcon name="file-outline" color={colors.textUnderline}/>
+              <Text numberOfLines={2} style={[styles.replyLabels, {color: colors.text}]}>{file.name}</Text>
+              <MailButton label={`Убрать вложение ${file.name}`} icon="close" quiet iconOnly disabled={!!working}
+                onPress={() => removeFile(file.id)}/>
+            </View>)}
             {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{color: colors.text}}>{error}</Text>}
             <AnimatedActionButton title={working === 'send' ? 'Отправляем…' : 'Отправить'} icon="send-outline" visible={!working}
               disabled={!!working || !canSend} foregroundColor={accentForeground(colors.accent)} style={styles.send}
@@ -131,6 +184,7 @@ export default function MailCompose({reply, onClose, onSent}: {reply?: MailReply
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      </ModalSafeArea>
     </Modal>
   );
 }
@@ -146,5 +200,6 @@ const styles = StyleSheet.create({
   contacts: {maxHeight: 224, borderWidth: 1, borderRadius: 14},
   contact: {flexDirection: 'row', alignItems: 'center', gap: 12, padding: 11, minHeight: 52},
   message: {minHeight: 150},
+  file: {flexDirection: 'row', alignItems: 'center', gap: 8},
   send: {flex: 0, minHeight: 52},
 });

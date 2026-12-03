@@ -44,7 +44,7 @@ jest.mock('../src/Screens/CommonComponents/AnimatedActionButton', () => 'Animate
 jest.mock('../src/Ads/InlineBannerAd', () => 'InlineBannerAd');
 jest.mock('../src/Ads/StickyBannerSlot', () => 'StickyBannerSlot');
 jest.mock('react-native-webview', () => ({WebView: 'WebView'}));
-jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView'}));
+jest.mock('react-native-safe-area-context', () => ({SafeAreaView: 'SafeAreaView', SafeAreaProvider: 'SafeAreaProvider'}));
 jest.mock('@react-native-clipboard/clipboard', () => ({setString: mockCopy}));
 jest.mock('../src/Themes/Themes', () => ({withOpacity: (color: string) => color}));
 jest.mock('react-native-paper', () => ({

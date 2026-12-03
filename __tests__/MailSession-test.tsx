@@ -2,9 +2,12 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import {NativeModules} from 'react-native';
 
+const mockStorage = new Map<string, string>();
 jest.mock('../src/Common/Globals', () => ({
   __esModule: true,
-  default: {GetCreds: () => ({login: 'bars-fixture', password: 'fixture'})},
+  default: {GetCreds: () => ({login: 'bars-fixture', password: 'fixture'}),
+    mStorage: {getString: (key: string) => mockStorage.get(key),
+      set: (key: string, value: string) => mockStorage.set(key, value)}},
 }));
 
 const opened = '<input name="X-OWA-CANARY"><a name="lnkFldr" href="?id=test-folder">Входящие</a>';
@@ -15,6 +18,8 @@ const transport = {
   open: jest.fn(async (_form: string) => opened),
   get: jest.fn(async (_path: string) => opened),
   markUnread: jest.fn(async (_path: string, _form: string) => opened),
+  submitDialog: jest.fn(async (_path: string, _form: string) => ({html: opened})),
+  uploadOutgoingFile: jest.fn(async (_id: string, _form: string) => ({html: opened})),
   sendMessage: jest.fn(async (_form: string) => ({html: opened})),
   previewAttachment: jest.fn(async (_path: string, _kind: string, _encoding: string | null) =>
     ({kind: 'text', text: '|К выдаче 99.50|'})),
@@ -38,6 +43,7 @@ describe('mail account selection', () => {
 
   beforeEach(() => {
     storedPreference = null;
+    mockStorage.clear();
     jest.clearAllMocks();
   });
   afterEach(async () => await ReactTestRenderer.act(() => root?.unmount()));
@@ -95,7 +101,8 @@ describe('mail account selection', () => {
     const path = '/owa/?ae=Folder&t=IPF.Note&id=id%2B1&slUsng=0&pg=2';
     transport.open.mockResolvedValueOnce(listing(1));
     transport.get.mockResolvedValueOnce(listing(2)).mockResolvedValueOnce(
-      '<div class="bdy">Кодировка CP 1251</div><div id="divAttt"><a href="attachment.ashx?attach=1">payslip.txt</a></div>');
+      '<div class="bdy">Кодировка CP 1251</div><div id="divAttt"><a href="attachment.ashx?attach=1">payslip.txt</a></div>')
+      .mockResolvedValueOnce(listing(2));
     transport.markUnread.mockResolvedValueOnce(listing(2));
     await ReactTestRenderer.act(() => {root = ReactTestRenderer.create(view(false));});
     await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
@@ -111,7 +118,7 @@ describe('mail account selection', () => {
     expect(session.messages[0]?.unread).toBe(true);
     expect(transport.previewAttachment).toHaveBeenCalledWith('/owa/attachment.ashx?attach=1', 'text', 'windows-1251');
 
-    transport.get.mockRejectedValueOnce(new Error('Mail response lost'));
+    transport.get.mockRejectedValueOnce(new Error('Mail response lost')).mockResolvedValueOnce(listing(2));
     transport.markUnread.mockResolvedValueOnce(listing(2));
     await ReactTestRenderer.act(async () => {
       await expect(session.inspectRow(session.messages[0]!)).rejects.toThrow('Mail response lost');
@@ -129,7 +136,7 @@ describe('mail account selection', () => {
     const first = inbox(1, 'sender-message');
     transport.open.mockResolvedValueOnce(first);
     transport.get.mockResolvedValueOnce(inbox(2, 'next-page')).mockResolvedValueOnce(
-      '<div class="rwRRO">Студент &lt;student@example.test&gt;</div><div class="bdy">Пример</div>');
+      '<div class="rwRRO">Студент &lt;student@example.test&gt;</div><div class="bdy">Пример</div>').mockResolvedValueOnce(first);
     transport.markUnread.mockResolvedValueOnce(first);
     await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
     await ReactTestRenderer.act(async () => await session.signIn({login: 'manual-fixture', password: 'fixture'}));
@@ -140,5 +147,81 @@ describe('mail account selection', () => {
     expect(session.pagination?.page).toBe(2);
     expect(session.messages[0]?.id).toBe('next-page');
     expect(session.firstInbox?.messages[0]?.unread).toBe(true);
+  });
+
+  it('renews an expired session and retries the interrupted read in place', async () => {
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
+    transport.get.mockRejectedValueOnce(Object.assign(new Error('Expired'), {code: 'MAIL_HTTP_401'}))
+      .mockResolvedValueOnce('<div class="bdy">Recovered message</div>');
+    await ReactTestRenderer.act(async () => {
+      await expect(session.read('message')).resolves.toMatchObject({text: 'Recovered message'});
+    });
+    expect(transport.open).toHaveBeenCalledTimes(2);
+    expect(transport.close).toHaveBeenCalledTimes(1);
+    expect(transport.get).toHaveBeenCalledTimes(2);
+    expect(session.login).toBe('mail-fixture');
+  });
+
+  it('uploads each selected file to one draft and sends only the reopened draft', async () => {
+    const composer = (id: string) => '<form id="frm"><input name="txtto"><input name="txtsbj"><textarea name="txtbdy"></textarea>' +
+      '<input type="hidden" name="hidcmdpst"><input type="hidden" name="hidpid" value="EditMessage">' +
+      '<input type="hidden" name="X-OWA-CANARY" value="token"><input type="hidden" name="hidid" value="' + id + '"></form>';
+    const dialog = (count: number) => '<form name="addFrm" enctype="multipart/form-data"><input name="attach">' +
+      '<input type="hidden" name="X-OWA-CANARY" value="token"><input type="hidden" name="hidid" value="draft=">' +
+      '<input type="hidden" name="hidchk" value="version"></form><input name="hid64bitmsgid" value="draft%3D">' +
+      '<input name="dLst">'.repeat(count);
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
+    transport.get.mockResolvedValueOnce(composer('')).mockResolvedValueOnce(composer('draft='));
+    transport.submitDialog.mockResolvedValueOnce({html: dialog(0)});
+    transport.uploadOutgoingFile.mockResolvedValueOnce({html: dialog(1)}).mockResolvedValueOnce({html: dialog(2)});
+    await ReactTestRenderer.act(async () => await session.sendMessage({recipient: 'student@example.test', subject: 'Test',
+      text: '', files: [{id: 'first', name: 'one.txt', size: 2}, {id: 'second', name: 'two.txt', size: 3}]}));
+    expect(transport.uploadOutgoingFile.mock.calls.map(([id]) => id)).toEqual(['first', 'second']);
+    expect(transport.get).toHaveBeenLastCalledWith('/owa/?ae=Item&t=IPM.Note&a=Open&s=Draft&id=draft%3D');
+    expect(new URLSearchParams(transport.sendMessage.mock.calls[0]![0]).get('hidid')).toBe('draft=');
+  });
+
+  it('renews during a rejected send without replaying the send command', async () => {
+    const composer = '<form id="frm"><input name="txtto"><input name="txtsbj"><textarea name="txtbdy"></textarea>' +
+      '<input type="hidden" name="hidcmdpst"><input type="hidden" name="hidpid" value="EditMessage">' +
+      '<input type="hidden" name="X-OWA-CANARY" value="token"></form>';
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
+    transport.get.mockResolvedValueOnce(composer);
+    transport.sendMessage.mockRejectedValueOnce(Object.assign(new Error('Expired'), {code: 'MAIL_HTTP_401'}));
+    await ReactTestRenderer.act(async () => {
+      await expect(session.sendMessage({recipient: 'student@example.test', subject: 'Test', text: 'Body'}))
+        .rejects.toMatchObject({code: 'MAIL_RENEWED'});
+    });
+    expect(transport.open).toHaveBeenCalledTimes(2);
+    expect(transport.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers restore only for the item identified after deletion and moves it to the recorded folder', async () => {
+    const list = (id?: string) => '<form id="frm"><input type="hidden" name="X-OWA-CANARY" value="token">' +
+      '<input type="hidden" name="hidcmdpst"><a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=inbox">Входящие</a>' +
+      '<a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=trash">Удалённые</a>' +
+      (id ? '<table><tr><td><input name="chkmsg" value="' + id + '"></td><td>Студент</td>' +
+        '<td><a onclick="onClkRdMsg()">Тема</a></td><td class="sc">12:30</td></tr></table>' : '') + '</form>';
+    transport.open.mockResolvedValueOnce(list('original'));
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
+    transport.get.mockResolvedValueOnce(list('original')).mockResolvedValueOnce(list())
+      .mockResolvedValueOnce(list()).mockResolvedValueOnce(list('moved'));
+    transport.markUnread.mockResolvedValueOnce(list());
+    await ReactTestRenderer.act(async () => await session.changeDeleted('original'));
+    transport.get.mockResolvedValueOnce(list('moved'));
+    await ReactTestRenderer.act(async () => await session.selectFolder('trash'));
+    expect(session.originalFolder('untracked')).toBeUndefined();
+    expect(session.originalFolder('moved')).toBe('Входящие');
+    transport.get.mockResolvedValueOnce(list('moved')).mockResolvedValueOnce(list());
+    transport.submitDialog.mockResolvedValueOnce({html: '<form id="frm"><input type="hidden" name="X-OWA-CANARY" value="token">' +
+      '<input type="hidden" name="hidid" value="moved"><select name="tfId"><option value="inbox">Входящие</option></select></form>'});
+    await ReactTestRenderer.act(async () => await session.changeDeleted('moved'));
+    expect(transport.submitDialog).toHaveBeenLastCalledWith('/owa/?ae=PreFormAction&a=Move&t=IPF.Note&fid=trash',
+      expect.stringContaining('tfId=inbox'));
+    expect(session.originalFolder('moved')).toBeUndefined();
   });
 });
