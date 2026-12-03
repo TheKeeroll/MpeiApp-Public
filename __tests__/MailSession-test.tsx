@@ -271,4 +271,42 @@ describe('mail account selection', () => {
       expect.stringContaining('tfId=inbox'));
     expect(session.originalFolder('moved')).toBeUndefined();
   });
+
+  it('moves an Inbox message to Junk and back through the validated OWA folder picker', async () => {
+    const listing = (id?: string) => '<form id="frm"><input type="hidden" name="X-OWA-CANARY" value="token">' +
+      '<input type="hidden" name="hidcmdpst"><a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=inbox">Входящие</a>' +
+      '<a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=junk">Нежелательная почта</a>' +
+      (id ? '<table><tr><td><input name="chkmsg" value="' + id + '"></td>' +
+        '<td><a onclick="onClkRdMsg()">Test</a></td></tr></table>' : '') + '</form>';
+    const dialog = (id: string, destination: string) => ({html: '<form id="frm">' +
+      '<input type="hidden" name="X-OWA-CANARY" value="token"><input type="hidden" name="hidid" value="' + id + '">' +
+      '<select name="tfId"><option value="' + destination + '">Destination</option></select></form>'});
+
+    transport.open.mockResolvedValueOnce(listing('before-move'));
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
+    expect(session.junkAction).toBe('junk');
+
+    transport.get.mockResolvedValueOnce(listing('before-move')).mockResolvedValueOnce(listing());
+    transport.submitDialog.mockResolvedValueOnce(dialog('before-move', 'junk'));
+    await ReactTestRenderer.act(async () => await session.changeJunk('before-move'));
+    expect(session.messages).toEqual([]);
+
+    transport.get.mockResolvedValueOnce(listing('after-move'));
+    await ReactTestRenderer.act(async () => await session.selectFolder('junk'));
+    expect(session.junkAction).toBe('notjunk');
+    transport.get.mockResolvedValueOnce(listing('after-move')).mockResolvedValueOnce(listing());
+    transport.submitDialog.mockResolvedValueOnce(dialog('after-move', 'inbox'));
+    await ReactTestRenderer.act(async () => await session.changeJunk('after-move'));
+
+    expect(transport.markUnread).not.toHaveBeenCalled();
+    expect(transport.submitDialog.mock.calls.map(([path, body]) => [path, Object.fromEntries(new URLSearchParams(body))]))
+      .toEqual([
+        ['/owa/?ae=Dialog&t=IPF.Note&a=Move&fid=inbox', {'X-OWA-CANARY': 'token', hidcmdpst: '', chkmsg: 'before-move'}],
+        ['/owa/?ae=PreFormAction&a=Move&t=IPF.Note&fid=inbox', {'X-OWA-CANARY': 'token', hidid: 'before-move', tfId: 'junk'}],
+        ['/owa/?ae=Dialog&t=IPF.Note&a=Move&fid=junk', {'X-OWA-CANARY': 'token', hidcmdpst: '', chkmsg: 'after-move'}],
+        ['/owa/?ae=PreFormAction&a=Move&t=IPF.Note&fid=junk', {'X-OWA-CANARY': 'token', hidid: 'after-move', tfId: 'inbox'}],
+      ]);
+    expect(session.messages).toEqual([]);
+  });
 });

@@ -5,7 +5,7 @@ import BARSAPI from '../Common/Globals';
 import {addressFromSender, confirmMailSent, mailActionRedirect, mailReplyPath, mailSendForm, newMailPath, openDraftPath,
   parseMailCorrespondent, parseMailDirectoryAddress, parseMailDraft, saveDraftPath,
   type MailDraft, type MailOutgoing, type MailSendResponse} from './OwaCompose';
-import {isDeletedFolder, isDraftsFolder, isInboxFolder, mailPagePath, parseInbox, parseMessage, type MailAttachment,
+import {isDeletedFolder, isDraftsFolder, isInboxFolder, isJunkFolder, mailPagePath, parseInbox, parseMessage, type MailAttachment,
   type MailAttachmentKind, type MailListing, type MailMessage, type MailSummary} from './OwaReader';
 import {isPayslipSender, readPayslipAmount} from './PayslipMail';
 import {isPrometheusSender, readPrometheusCredentials} from './PrometheusMail';
@@ -60,6 +60,7 @@ type Session = State & {
   inDeleted: boolean;
   originalFolder: (id: string) => string | undefined;
   changeDeleted: (id: string) => Promise<void>;
+  junkAction?: 'junk' | 'notjunk';
   changeJunk: (id: string) => Promise<void>;
   enrichRow: (row: MailSummary) => Promise<MailRowDetails | undefined>;
   inspectRow: (row: MailSummary) => Promise<MailRowDetails>;
@@ -116,7 +117,6 @@ const applyListing = (state: State, listing: MailListing, folderId?: string): St
   pagination: listing.pagination, unreadForm: listing.unreadForm,
   folders: listing.folders.length ? listing.folders : state.folders,
   isDeleted: listing.isDeleted,
-  junkAction: listing.junkAction,
   firstInbox: !folderId && (listing.pagination?.page ?? 1) === 1 ? listing : state.firstInbox,
 });
 
@@ -348,13 +348,30 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   };
   const refresh = () => loadPage(pagination ? mailPagePath(pagination.path, pagination.page) : inboxPath, state.folderId);
 
+  const inbox = state.folders.find(folder => isInboxFolder(folder.name));
   const trash = state.folders.find(folder => isDeletedFolder(folder.name));
-  const sourceFolder = state.folders.find(folder => state.folderId ? folder.id === state.folderId : isInboxFolder(folder.name));
+  const junk = state.folders.find(folder => isJunkFolder(folder.name));
+  const sourceFolder = state.folderId ? state.folders.find(folder => folder.id === state.folderId) : inbox;
   const inDeleted = state.isDeleted === true || (!!trash && trash.id === sourceFolder?.id);
+  const inJunk = !!junk && junk.id === sourceFolder?.id;
+  const junkDestination = inJunk ? inbox : junk;
+  const junkAction = !inDeleted && state.unreadForm && sourceFolder?.path && junkDestination?.path
+    ? (inJunk ? 'notjunk' : 'junk') : undefined;
   const originalFolder = (id: string) => {
     if (!inDeleted || !state.login) return undefined;
     const origin = deletionOrigins(state.login).get(id);
     return state.folders.find(folder => folder.id === origin && folder.path && folder.id !== trash?.id)?.name;
+  };
+
+  const moveMessage = async (client: Transport, request: number, fields: Record<string, string>,
+    id: string, sourceId: string, targetId: string) => {
+    const folderArg = encodeURIComponent(sourceId);
+    const form = new URLSearchParams({...fields, chkmsg: id});
+    const opened = await client.submitDialog('/owa/?ae=Dialog&t=IPF.Note&a=Move&fid=' + folderArg, form.toString());
+    if (!('html' in opened) || request !== generation.current) throw new Error('Move dialog unavailable');
+    const response = await client.submitDialog('/owa/?ae=PreFormAction&a=Move&t=IPF.Note&fid=' + folderArg,
+      moveDialogForm(opened.html, id, targetId));
+    if ('redirect' in response) mailActionRedirect(response.redirect, 'send');
   };
 
   const changeDeleted = (id: string) => runForeground(async (client, request) => {
@@ -364,19 +381,12 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     const original = listing.messages.find(row => row.id === id);
     if (!listing.unreadForm || !original || request !== generation.current) throw new Error('Message moved');
     const origins = deletionOrigins(state.login);
-    const folderArg = encodeURIComponent(sourceFolder.id);
-    let response: MailSendResponse;
     let before: MailListing | undefined;
     if (inDeleted) {
       if (sourceFolder.id !== trash.id) throw new Error('Invalid deleted folder');
       const destination = state.folders.find(folder => folder.id === origins.get(id) && folder.path && folder.id !== trash.id);
       if (!destination) throw new Error('Unknown original folder');
-      const form = new URLSearchParams({...listing.unreadForm, chkmsg: id});
-      const opened = await client.submitDialog('/owa/?ae=Dialog&t=IPF.Note&a=Move&fid=' + folderArg, form.toString());
-      if (!('html' in opened) || request !== generation.current) throw new Error('Move dialog unavailable');
-      response = await client.submitDialog('/owa/?ae=PreFormAction&a=Move&t=IPF.Note&fid=' + folderArg,
-        moveDialogForm(opened.html, id, destination.id));
-      if ('redirect' in response) mailActionRedirect(response.redirect, 'send');
+      await moveMessage(client, request, listing.unreadForm, id, sourceFolder.id, destination.id);
     } else {
       if (listing.isDeleted || sourceFolder.id === trash.id) throw new Error('Permanent deletion is unavailable');
       before = parseInbox(await client.get(trash.path), trash.path);
@@ -397,15 +407,14 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   });
 
   const changeJunk = (id: string) => runForeground(async (client, request) => {
-    if (inDeleted || !state.junkAction || !pagination) throw new Error('Junk action unavailable');
+    if (!junkAction || !sourceFolder || !junkDestination || !pagination) throw new Error('Junk action unavailable');
     const path = mailPagePath(pagination.path, pagination.page);
     const listing = parseInbox(await client.get(path), path);
-    if (!listing.unreadForm || listing.isDeleted || listing.junkAction !== state.junkAction ||
+    if (!listing.unreadForm || listing.isDeleted ||
         !listing.messages.some(row => row.id === id) || request !== generation.current) {
       throw new Error('Junk action unavailable');
     }
-    const form = new URLSearchParams({...listing.unreadForm, hidcmdpst: listing.junkAction, chkmsg: id});
-    await client.markUnread(path, form.toString());
+    await moveMessage(client, request, listing.unreadForm, id, sourceFolder.id, junkDestination.id);
     const result = parseInbox(await client.get(path), path);
     if (request !== generation.current || result.messages.some(row => row.id === id)) throw new Error('Move not confirmed');
     setState(current => applyListing(current, result, state.folderId));
@@ -648,7 +657,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   }, []);
 
   return <context.Provider value={{...state, busy: state.busy || !preferenceReady, barsLoggedIn, canMarkUnread, signIn, signOut, read, markUnread,
-    markAllRead, inDeleted, originalFolder, changeDeleted, changeJunk,
+    markAllRead, inDeleted, originalFolder, changeDeleted, junkAction, changeJunk,
     enrichRow, inspectRow, resolveRecipient, sendMessage, readDraft, saveDraft, selectFolder, selectPage, previewAttachment,
     openAttachmentInApp, releaseAttachment, refresh,
     pickOutgoingFiles: pickFiles, releaseOutgoingFile: releaseFile}}>{children}</context.Provider>;
