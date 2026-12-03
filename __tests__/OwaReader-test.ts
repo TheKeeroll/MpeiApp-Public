@@ -65,7 +65,7 @@ describe('OWA Light reader', () => {
     expect(message.attachments).toEqual([
       {name: 'Экран.PNG (100 КБ)', preview: {kind: 'image', path: '/owa/attachment.ashx?id=good%2B1&att=2'}},
       {name: 'external.pdf'},
-      {name: 'other.docx'},
+      {name: 'other.docx', downloadPath: '/owa/attachment.ashx?id=unsupported'},
     ]);
   });
 

@@ -76,7 +76,7 @@ describe('deferred inline native requests', () => {
     jest.restoreAllMocks();
   });
 
-  it.each([YANDEX_INLINE_AD_PLACEMENTS.marks, YANDEX_INLINE_AD_PLACEMENTS.scheduleToday])(
+  it.each([YANDEX_INLINE_AD_PLACEMENTS.marks, YANDEX_INLINE_AD_PLACEMENTS.scheduleToday, YANDEX_INLINE_AD_PLACEMENTS.mailMessage])(
     '%s requires a user scroll near the slot; mount/layout/programmatic scroll and a top gesture do not load', async placement => {
     await mount({placement});
     expect(mockCreateRequest).not.toHaveBeenCalled();
@@ -109,6 +109,7 @@ describe('deferred inline native requests', () => {
   it.each([
     [YANDEX_INLINE_AD_PLACEMENTS.marks, 150], [YANDEX_INLINE_AD_PLACEMENTS.marks, 450],
     [YANDEX_INLINE_AD_PLACEMENTS.scheduleToday, 150], [YANDEX_INLINE_AD_PLACEMENTS.scheduleToday, 450],
+    [YANDEX_INLINE_AD_PLACEMENTS.mailMessage, 450], [YANDEX_INLINE_AD_PLACEMENTS.mailCompose, 450],
   ] as const)('loads an initially visible %s footer at y=%i without a gesture for a short list', async (placement, y) => {
     slotY = y;
     await mount({placement});

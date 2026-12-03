@@ -37,6 +37,13 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":mail_pdf" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.mail-attachments"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/mail_attachment_paths" />
+        </provider>
         <receiver
             android:name=".ScheduleWidget"
             android:exported="false">

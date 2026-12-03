@@ -27,8 +27,9 @@ export function MailCounter({value, unread}: MailCounterProps) {
     style={[styles.counter, {backgroundColor: color, color: accentForeground(color)}]}>{value}</Text>;
 }
 
-export function MailButton({label, icon, endIcon, iconOnly, quiet, selected, expanded, disabled, counter, style, onPress}: {
+export function MailButton({label, displayLabel, icon, endIcon, iconOnly, quiet, selected, expanded, disabled, counter, style, onPress}: {
   label: string;
+  displayLabel?: string;
   icon?: MailIconName;
   endIcon?: MailIconName;
   iconOnly?: boolean;
@@ -52,7 +53,7 @@ export function MailButton({label, icon, endIcon, iconOnly, quiet, selected, exp
           backgroundColor: pressed || selected ? withOpacity(secondary, 15) : quiet ? 'transparent' : colors.surface},
         quiet && styles.quiet, iconOnly && styles.iconOnly, style]}>
       {icon && <MailIcon name={icon} color={secondary}/>}
-      {!iconOnly && <Text style={[styles.label, {color: foreground}, (endIcon || counter) && styles.wideLabel]}>{label}</Text>}
+      {!iconOnly && <Text style={[styles.label, {color: foreground}, (endIcon || counter) && styles.wideLabel]}>{displayLabel ?? label}</Text>}
       {counter && <MailCounter {...counter}/>}
       {endIcon && <MailIcon name={endIcon} color={secondary} size={19}/>}
     </Pressable>

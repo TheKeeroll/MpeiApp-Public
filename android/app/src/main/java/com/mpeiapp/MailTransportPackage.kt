@@ -1,6 +1,7 @@
 package com.mpeiapp
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -9,6 +10,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Log
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -58,6 +61,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     private data class OutgoingFile(val file: File, val name: String)
     private val executor = Executors.newSingleThreadExecutor()
     private val previewDirectory = File(context.cacheDir, "mail-preview")
+    private val openInDirectory = File(context.cacheDir, "mail-open-in")
     private val outgoingDirectory = File(context.cacheDir, "mail-outgoing")
     private val outgoingFiles = mutableMapOf<String, OutgoingFile>()
     private var picker: Promise? = null
@@ -183,7 +187,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     fun submitDialog(path: String, form: String, promise: Promise) = executor.execute {
         resolve(promise) {
             val active = session ?: error("No active mail session")
-            require(path == ATTACH_PATH || listOf(MOVE_PICK_PATH, MOVE_PATH).any {
+            require(path in COMPOSER_POST_PATHS || listOf(MOVE_PICK_PATH, MOVE_PATH).any {
                 path.startsWith(it) && path.removePrefix(it).matches(ENCODED_MESSAGE_ID)
             })
             messageAction(active, postForm(active, path, form, "/owa/"))
@@ -364,15 +368,10 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     @ReactMethod
     fun previewAttachment(path: String, kind: String, encoding: String?, promise: Promise) = executor.execute {
         resolve(promise) {
-            val active = session ?: error("No active mail session")
-            require(path.startsWith("/owa/attachment.ashx?") && path.length <= 8192)
             require(kind in setOf("image", "pdf", "text"))
             clearPreview()
             try {
-                val download = Request.Builder().url(ORIGIN + path).header("Referer", ORIGIN + "/owa/").build()
-                active.newCall(download).execute().use { response ->
-                    if (response.code == 440 || isLogonPage(redirectTarget(response))) throw MailHttpError(401)
-                    if (!response.isSuccessful) throw MailHttpError(response.code)
+                downloadAttachment(path).use { response ->
                     val body = response.body ?: error("Empty attachment")
                     val contentType = body.contentType()
                     val mime = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
@@ -430,6 +429,59 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
                 throw error
             }
         }
+    }
+
+    @ReactMethod
+    fun openAttachmentInApp(path: String, name: String, promise: Promise) = executor.execute {
+        val directory = File(openInDirectory, UUID.randomUUID().toString())
+        try {
+            val activity = reactApplicationContext.currentActivity ?: error("No active screen")
+            val safeName = name.replace(Regex("[\\p{Cntrl}/\\\\:]"), "_").trim().trim('.')
+                .takeLast(70).ifEmpty { "attachment" }
+            val file = File(directory, safeName)
+            val expiresBefore = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
+            openInDirectory.listFiles()?.filter { it.lastModified() < expiresBefore }?.forEach { it.deleteRecursively() }
+            val mime = downloadAttachment(path).use { response ->
+                val body = response.body ?: error("Empty attachment")
+                val source = body.source()
+                if (body.contentLength() > MAX_ATTACHMENT_BYTES || source.request(MAX_ATTACHMENT_BYTES + 1)) {
+                    throw MailAttachmentTooLarge()
+                }
+                check(directory.mkdirs())
+                file.sink().buffer().use { source.readAll(it) }
+                MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+                    ?: body.contentType()?.let { "${it.type}/${it.subtype}" } ?: "application/octet-stream"
+            }
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.mail-attachments", file)
+            val open = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                clipData = ClipData.newRawUri(safeName, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.runOnUiThread {
+                try {
+                    activity.startActivity(Intent.createChooser(open, "Открыть с помощью приложения"))
+                    promise.resolve(null)
+                } catch (_: Exception) {
+                    executor.execute { directory.deleteRecursively() }
+                    promise.reject("MAIL_OPEN_IN", "No application can open the attachment")
+                }
+            }
+        } catch (error: Exception) {
+            directory.deleteRecursively()
+            resolve(promise) { throw error }
+        }
+    }
+
+    private fun downloadAttachment(path: String): Response {
+        val active = session ?: error("No active mail session")
+        require(path.startsWith("/owa/attachment.ashx?") && path.length <= 8192)
+        val request = Request.Builder().url(ORIGIN + path).header("Referer", ORIGIN + "/owa/").build()
+        val response = active.newCall(request).execute()
+        if (response.isSuccessful) return response
+        val status = if (response.code == 440 || isLogonPage(redirectTarget(response))) 401 else response.code
+        response.close()
+        throw MailHttpError(status)
     }
 
     @ReactMethod
@@ -524,6 +576,8 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         private const val LOGON_PAGE = "$ORIGIN/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2"
         private const val SEND_PATH = "/owa/?ae=PreFormAction&t=IPM.Note&a=Send"
         private const val ATTACH_PATH = "/owa/?ae=PreFormAction&t=IPM.Note&a=Attach"
+        private val COMPOSER_POST_PATHS = setOf(ATTACH_PATH, "/owa/?ae=Item&t=IPM.Note&a=New",
+            "/owa/?ae=Item&t=IPM.Note&s=Draft&a=Open")
         private const val ADD_ATTACHMENT_PATH = "/owa/?ae=Dialog&t=Attach&a=Add"
         private const val MOVE_PICK_PATH = "/owa/?ae=Dialog&t=IPF.Note&a=Move&fid="
         private const val MOVE_PATH = "/owa/?ae=PreFormAction&a=Move&t=IPF.Note&fid="
