@@ -1,7 +1,9 @@
 import {parse} from 'node-html-parser';
 import {URL, URLSearchParams} from 'react-native-url-polyfill';
 import {URLS} from '../Common/Constants';
-import {parseInbox, parseMailAttachments, type MailAttachment} from './OwaReader';
+import {parseInbox, parseMailAttachments, type MailAttachment, type MailSummary} from './OwaReader';
+import {isPayslipSender} from './PayslipMail';
+import {isPrometheusSender} from './PrometheusMail';
 import type {OutgoingFile} from './OwaDialogs';
 
 export type MailOutgoing = {subject: string; text: string; files?: OutgoingFile[]} & (
@@ -21,10 +23,32 @@ export const isMailAddress = (address: string) =>
   address.length <= 254 && /^[^\s<>,;:@]+@[a-z\d-]+(?:\.[a-z\d-]+)+$/iu.test(address);
 
 export const addressFromSender = (sender: string) => {
-  const match = /(?:<([^<>]+)>|\[([^\[\]]+)\]|\(([^()]+)\))[\s\u200e\u200f]*$/u.exec(sender);
-  const address = (match?.[1] ?? match?.[2] ?? match?.[3] ?? sender).trim();
+  const label = sender.replace(/^от\s*:\s*/iu, '').replace(/[\s\u200e\u200f]+$/u, '');
+  const match = /(?:<([^<>]+)>|\[([^\[\]]+)\]|\(([^()]+)\))$/u.exec(label);
+  const address = (match?.[1] ?? match?.[2] ?? match?.[3] ?? label).trim();
   return isMailAddress(address) ? address : undefined;
 };
+
+export function inboxRecipients(rows: readonly MailSummary[]) {
+  const candidates = rows.flatMap(row => {
+    const sender = row.sender.trim().replace(/^от\s*:\s*/iu, '').replace(/[\s\u200e\u200f]+$/u, '');
+    if (!sender) return [];
+    const address = addressFromSender(sender)?.toLowerCase();
+    const name = sender.replace(/\s*(?:<[^<>]+>|\[[^\[\]]+\]|\([^()\s]+@[^()\s]+\))$/u, '')
+      .replace(/^["«](.*)["»]$/u, '$1').replace(/\s+/gu, ' ').trim().toLowerCase();
+    const automated = isPrometheusSender(name) || isPayslipSender(name, row.subject) || isPayslipSender(address ?? '');
+    return [{row, address, name, automated}];
+  });
+  const automatedAddresses = new Set(candidates.flatMap(({automated, address}) => automated && address ? [address] : []));
+  const knownNames = new Set(candidates.filter(candidate => candidate.address && !candidate.automated).map(candidate => candidate.name));
+  const seen = new Set<string>();
+  return candidates.flatMap(({row, address, name, automated}) => {
+    const key = address ?? name;
+    if (automated || !key || (address ? automatedAddresses.has(address) : knownNames.has(name)) || seen.has(key)) return [];
+    seen.add(key);
+    return [row];
+  });
+}
 
 const directoryTypes: Readonly<Record<string, string>> = {
   '1': 'AD.RecipientType.User', '2': 'ADDistList', '3': 'IPM.Contact', '4': 'IPM.DistList',
