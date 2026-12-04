@@ -54,6 +54,19 @@ describe('update check scheduling and presentation', () => {
     await ReactTestRenderer.act(() => onAppState(value));
   };
 
+  it('keeps other prompts waiting until the update check and its sheet are finished', async () => {
+    const onPendingChange = jest.fn();
+    await ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(<AppUpdateCheck loginState="NOT_LOGGED_IN" onPendingChange={onPendingChange}/>);
+    });
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    await advance(32);
+    await advance(500);
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    await ReactTestRenderer.act(() => tree.root.findByType(sheetType).props.onLater());
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('waits for initial data and two paint frames before checking', async () => {
     await mount('NOT_INITIATED');
     await advance(1000);

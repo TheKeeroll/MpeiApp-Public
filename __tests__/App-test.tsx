@@ -36,7 +36,7 @@ jest.mock('../src/Screens/Login/LoginScreen', () => ({
 }));
 jest.mock('../src/Screens/Login/AF2Screen', () => () => <></>);
 jest.mock('../src/Screens/Login/MandatoryQuestionnairesScreen', () => () => <></>);
-jest.mock('../src/Ads/AdsProvider', () => ({AdsProvider: passThrough}));
+jest.mock('../src/Ads/AdsProvider', () => ({AdsProvider: passThrough, useAds: () => ({isPrivacyModalVisible: false})}));
 jest.mock('../src/Updates/AppUpdateCheck', () => () => null);
 jest.mock('../src/Loyalty/LoyaltyProvider', () => ({LoyaltyProvider: passThrough, useLoyalty: () => ({canUseLightTheme: false})}));
 jest.mock('../src/Loyalty/TokenBalanceBadge', () => () => <></>);

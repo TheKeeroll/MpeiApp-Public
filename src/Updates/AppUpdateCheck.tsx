@@ -16,17 +16,22 @@ export const isUpdateScreenReady = (loginState: LoginState, marksStatus: string)
 );
 
 /** One check after the first usable screen, then once per background → foreground. */
-const AppUpdateCheck: React.FC<{loginState: LoginState}> = ({loginState}) => {
+const AppUpdateCheck: React.FC<{loginState: LoginState; onPendingChange?: (pending: boolean) => void}> = ({loginState, onPendingChange}) => {
   const marksStatus = useSelector((state: RootState) => state.MarkTable.status);
   const ready = isUpdateScreenReady(loginState, marksStatus);
   const {isPrivacyModalVisible} = useAds();
   const [active, setActive] = React.useState(AppState.currentState === 'active');
   const foreground = React.useRef(active);
   const [cycle, setCycle] = React.useState(0);
+  const [finishedCycle, setFinishedCycle] = React.useState(-1);
   const checkedCycle = React.useRef(-1);
   const controller = React.useRef<AbortController | undefined>(undefined);
   const [update, setUpdate] = React.useState<AppUpdate>();
   const [presentationReady, setPresentationReady] = React.useState(false);
+
+  React.useEffect(() => {
+    onPendingChange?.(!ready || !active || finishedCycle !== cycle || update !== undefined);
+  }, [active, cycle, finishedCycle, onPendingChange, ready, update]);
 
   React.useEffect(() => {
     let wasBackground = AppState.currentState === 'background';
@@ -58,8 +63,12 @@ const AppUpdateCheck: React.FC<{loginState: LoginState}> = ({loginState}) => {
           void checkForAppUpdate({
             platform: Platform.OS, currentVersion,
             browserProfile: BARSAPI.GetBARSBrowserProfile(), signal: request.signal,
-          }).then(result => { if (!request.signal.aborted) setUpdate(result); }).catch(() => undefined);
-        } catch { /* An unavailable browser identity must not affect startup. */ }
+          }).then(result => { if (!request.signal.aborted) setUpdate(result); })
+            .catch(() => undefined)
+            .finally(() => { if (!request.signal.aborted) setFinishedCycle(cycle); });
+        } catch {
+          setFinishedCycle(cycle);
+        }
       });
     });
     return () => cancelAnimationFrame(frame);

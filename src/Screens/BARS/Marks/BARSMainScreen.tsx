@@ -9,6 +9,8 @@ import {
 import { AdditionalData, BARSDiscipline, Mark } from "../../../API/DataTypes";
 import { AverageScoreToColor, MarkToColor, withOpacity, CustomTheme } from "../../../Themes/Themes";
 import { createStackNavigator } from "@react-navigation/stack";
+import {useIsFocused} from '@react-navigation/native';
+import {useDrawerStatus} from '@react-navigation/drawer';
 import DetailedMarksScreen from "./DetailedMarksScreen";
 import BARSAPI from "../../../Common/Globals";
 import {QuestionnairesRequiredError, UniversityAuthenticationRequiredError} from '../../../Questionnaires/QuestionnaireErrors';
@@ -26,6 +28,7 @@ import { updateAdditionalData } from "../../../API/Redux/Slices";
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {useDeferredInlineAd} from "../../../Ads/useDeferredInlineAd";
 import {YANDEX_INLINE_AD_PLACEMENTS} from "../../../Ads/AdPlacements";
+import {useStoreReviewPrompt} from '../../../Reviews/StoreReview';
 
 import {getDisciplineStatus, getStudyWeekLabel, type AcademicPhase, type AcademicStatus} from "../../../API/AcademicStatus";
 import {useAcademicStatus} from "../useAcademicStatus";
@@ -266,6 +269,9 @@ const Body: React.FC<{navigation: any}> = (props)=>{
     const marks = useSelector((state: RootState)=>state.MarkTable)
     const {colors} = useTheme<CustomTheme>()
     const [refreshing, setRefreshing] = useState(false)
+    const focused = useIsFocused();
+    const drawerClosed = useDrawerStatus() === 'closed';
+    useStoreReviewPrompt(focused && drawerClosed && !refreshing && (marks.status === 'LOADED' || marks.status === 'OFFLINE'));
     const inlineAd = useDeferredInlineAd(YANDEX_INLINE_AD_PLACEMENTS.marks)
     const academic = useAcademicStatus(marks.data)
     const weekLabel = academic.phase ? phaseLabels[academic.phase] : getStudyWeekLabel(BARSAPI.Week)
