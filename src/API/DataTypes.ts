@@ -59,6 +59,7 @@ export interface KM {
 export interface BARSDiscipline {
   name: string
   examType: string
+  assessedByCoursework?: boolean
   passUpUntil: string
   teacher: Teacher
   kms: KM[]

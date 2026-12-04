@@ -29,22 +29,25 @@ const splitHeaderFields = (header: string): string[] => {
 
 const EXAM_TYPES: readonly [RegExp, string][] = [
   [/^экзамен(?=$|[\s(])/iu, 'экзамен'],
-  [/^зач[её]т\s+с\s+оценкой(?=$|[\s(])/iu, 'зачёт с оценкой'],
-  [/^зач[её]т(?:\s*\(без оценки\))?$/iu, 'зачёт (без оценки)'],
+  [/^зач[её]т(?:\s+с\s+оценкой(?=$|[\s(])|\s*\(\s*с\s+оценкой\s*\))/iu, 'зачёт с оценкой'],
+  [/^зач[её]т(?:\s+без\s+оценки|\s*\(\s*без\s+оценки\s*\))?$/iu, 'зачёт (без оценки)'],
   [/^защита КП\s*\/\s*КР(?=$|[\s(])/iu, 'защита КП/КР'],
 ]
 const STUDY_CODE = /^\d{1,4}[А-ЯЁA-Z]{1,3}(?=$|\s|[(-])/iu
+const COURSEWORK_SUFFIX = /\s*\(\s*по\s+совокупности\s*\)$/iu
 
 export function parseDisciplineHeader(header: string) {
   const [title = '', deadline] = header.split(/сдать\s+до\s*/iu, 2)
   const fields = splitHeaderFields(title.replace(/получить\s+оценку\s+ПА[\s\S]*$/iu, '').trim())
-  const examTypes = fields.map((field, index) => {
+  const assessments = fields.map((field, index) => {
     if (index === 0) return undefined
-    const exam = field.replace(STUDY_CODE, '').trim().replace(/^\((.*)\)$/s, '$1')
-    return EXAM_TYPES.find(([pattern]) => pattern.test(exam))?.[1]
+    const exam = field.replace(STUDY_CODE, '').trim().replace(/^\((.*)\)$/s, '$1').trim()
+    const examType = EXAM_TYPES.find(([pattern]) => pattern.test(exam.replace(COURSEWORK_SUFFIX, '')))?.[1]
+    return examType ? {examType, assessedByCoursework: COURSEWORK_SUFFIX.test(exam)} : undefined
   })
+  const assessment = assessments.find(Boolean)
   const metadataIndex = fields.findIndex((field, index) => index > 0
-    && (examTypes[index] || STUDY_CODE.test(field)))
+    && (assessments[index] || STUDY_CODE.test(field)))
   const content = metadataIndex < 0 ? fields : fields.slice(0, metadataIndex)
   const last = content[content.length - 1] ?? ''
   // With missing metadata, split only when the last field still looks like an explicit teacher field.
@@ -53,7 +56,8 @@ export function parseDisciplineHeader(header: string) {
   const teacherName = hasTeacherField ? normalizeTeacherName(content.pop()) : ''
   return {
     name: content.join(', '),
-    examType: examTypes.find(Boolean) ?? '-',
+    examType: assessment?.examType ?? '-',
+    assessedByCoursework: assessment?.assessedByCoursework ?? false,
     passUpUntil: deadline?.trim() || '-',
     teacher: {name: teacherName || '-', lec_oid: ''},
   }
@@ -93,8 +97,8 @@ export default function ParsMarkTable(raw: string): BARSMarks | BARSError{
     })
 
     for(let i = 0; i < $h.length; i++){
-      const {name, examType, passUpUntil, teacher} = parseDisciplineHeader($h[i].text.trim())
-      if (!name) continue
+      const header = parseDisciplineHeader($h[i].text.trim())
+      if (!header.name) continue
       const examAutoId = $h[i].querySelector('[data-ss-exam-auto-id]')?.getAttribute('data-ss-exam-auto-id') ?? '0'
 
       const kms: KM[] = []
@@ -230,10 +234,7 @@ export default function ParsMarkTable(raw: string): BARSMarks | BARSError{
         }
       }
       disciplines.push({
-        name,
-        examType,
-        passUpUntil,
-        teacher,
+        ...header,
         kms,
         examMarks,
         resultMarks,

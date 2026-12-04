@@ -108,6 +108,8 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, academi
         : status?.kind === 'deadline' ? (status.near ? colors.warning : colors.text)
         : colors.accent
     const type = props.discipline.debt ? 'Долг' : props.discipline.examType
+    const typeLabel = type.charAt(0).toUpperCase() + type.slice(1).replace(/[()]/g, '')
+    const byCoursework = props.discipline.assessedByCoursework
     const typeColor = type.includes('без оценки') ? colors.accent
         : type.includes('с оценкой') ? colors.warning
         : props.discipline.debt ? colors.highlight : colors.error
@@ -138,6 +140,11 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, academi
         })
         return () => { cancelled = true }
     }, [])
+        const typeText = <Text numberOfLines={byCoursework ? 1 : 2}
+            adjustsFontSizeToFit={byCoursework} minimumFontScale={0.75}
+            style={[Styles.assessmentText, byCoursework && Styles.courseworkText, {color: withOpacity(typeColor, 90)}]}>
+            {typeLabel}
+        </Text>
         return (
             <View style={[Styles.disciplineView, {backgroundColor: colors.surface}]}>
                 {/* Левая часть */}
@@ -187,6 +194,7 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, academi
                         <View
                             style={[
                                 Styles.teacherBtn,
+                                byCoursework && Styles.courseworkCell,
                                 {
                                     flex: 1,
                                     maxWidth: '48%',
@@ -195,20 +203,15 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, academi
                                         : colors.primary,
                                 },
                             ]}>
-                            <Text
-                                numberOfLines={2}
-                                style={{
-                                    textAlign: 'center',
-                                    fontWeight: 'bold',
-                                    color: withOpacity(typeColor, 90),
-                                }}>
-                                {props.discipline.debt
-                                    ? 'Долг'
-                                    : props.discipline.examType
-                                        .charAt(0)
-                                        .toUpperCase() +
-                                    props.discipline.examType.slice(1).replace(/[()]/g, '')}
-                            </Text>
+                            {byCoursework ? <>
+                                <View style={Styles.courseworkRow}>{typeText}</View>
+                                <View style={[Styles.courseworkRow, Styles.courseworkSeparator, {borderTopColor: withOpacity(colors.text, 30)}]}>
+                                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
+                                        style={[Styles.assessmentText, Styles.courseworkText, {color: colors.accent}]}>
+                                        по совокупности
+                                    </Text>
+                                </View>
+                            </> : typeText}
                         </View>
                     </View>
                 </View>
@@ -427,6 +430,11 @@ const Styles = StyleSheet.create({
         justifyContent: 'center',
     },
 
+    assessmentText: {textAlign: 'center', fontWeight: 'bold'},
+    courseworkCell: {alignItems: 'stretch', padding: 0, overflow: 'hidden'},
+    courseworkRow: {flexGrow: 1, minHeight: 23, justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 3},
+    courseworkSeparator: {borderTopWidth: StyleSheet.hairlineWidth},
+    courseworkText: {fontSize: 12},
     markView: {
         width: 70, // фиксированная ширина, чтобы не давила левую часть
         alignItems: 'center',
