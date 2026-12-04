@@ -234,7 +234,7 @@ export class LoyaltyService {
           state.lightThemeUnlocked = true;
           break;
         case 'icon':
-          if (item.iconName && !state.unlockedIconIds.includes(item.iconName)) {
+          if (item.iconName && item.iconName !== 'cool' && !state.unlockedIconIds.includes(item.iconName)) {
             state.unlockedIconIds.push(item.iconName);
           }
           break;
@@ -314,7 +314,7 @@ export class LoyaltyService {
       case 'theme':
         return state.lightThemeUnlocked;
       case 'icon':
-        return item.iconName ? state.unlockedIconIds.includes(item.iconName) : false;
+        return item.price === 0 || (!!item.iconName && item.iconName !== 'cool' && state.unlockedIconIds.includes(item.iconName));
       case 'qr-frame':
         return item.frameName ? state.unlockedQRFrameIds.includes(item.frameName) : false;
       case 'ads-removal':

@@ -16,6 +16,7 @@ class MainApplication : Application(), ReactApplication {
                 add(SharedStoragePackager())
                 add(DeviceArchitecturePackage())
                 add(MailTransportPackage())
+                add(SystemPalettePackage())
             },
         )
     }

@@ -49,7 +49,6 @@ import {
   updateStipends,
   updateTasks,
 } from "./Redux/Slices";
-import { THEME_DARK, THEME_LIGHT } from "../Themes/Themes";
 import { CreateBARSError, isBARSError } from "./Error/Error";
 import { changeIcon, getIcon } from "react-native-change-icon";
 import NetInfo from "@react-native-community/netinfo";
@@ -115,6 +114,7 @@ export type AppIconName =
   | 'gold'
   | 'crymat'
   | 'crysign'
+  | 'bars'
 
 export type QRFrameName =
   | 'qr-frame'
@@ -1156,24 +1156,6 @@ export default class BARS{
   }
 
 
-
-  public get Theme(){
-    const themeRaw = this.mStorage.getString(STORAGE_KEYS.THEME)
-    if(typeof themeRaw == 'undefined' && themeRaw != ''){
-      this.mStorage.set(STORAGE_KEYS.THEME, APP_CONFIG.DEFAULT_THEME)
-      return APP_CONFIG.DEFAULT_THEME == 'dark' ? THEME_DARK : THEME_LIGHT
-    } else {
-      try{
-        return themeRaw == 'dark' ? THEME_DARK : THEME_LIGHT
-      } catch (e){
-        return APP_CONFIG.DEFAULT_THEME == 'dark' ? THEME_DARK : THEME_LIGHT
-      }
-    }
-  }
-  public SetTheme(name: string){
-    this.mStorage.set(STORAGE_KEYS.THEME, name)
-    DeviceEventEmitter.emit('SET_THEME', name)
-  }
 
   public GetCreds(){
     let user_creds: BARSCredentials

@@ -229,7 +229,7 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, academi
                             {
                                 backgroundColor: withOpacity(
                                     mainMark.includes(',')
-                                        ? AverageScoreToColor(mainMark)
+                                        ? AverageScoreToColor(mainMark, colors.marks)
                                         : MarkToColor(mainMark, dark),
                                     80,
                                 ),

@@ -97,8 +97,8 @@ const DrawerHeader: React.FC = () => {
         if (student.average_scoreZK.includes('не распарсилось')){
             av_scoreZK_text = 'NO_VALUE'
         }
-        av_scorePA_color = AverageScoreToColor(student.average_scorePA)
-        av_scoreZK_color = AverageScoreToColor(student.average_scoreZK)
+        av_scorePA_color = AverageScoreToColor(student.average_scorePA, colors.marks)
+        av_scoreZK_color = AverageScoreToColor(student.average_scoreZK, colors.marks)
     } catch (e:any) {
         console.warn('av_score PA/ZK is missing: ' + e.toString());
     }

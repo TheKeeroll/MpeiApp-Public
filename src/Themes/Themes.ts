@@ -1,6 +1,5 @@
 import { DefaultTheme } from 'react-native-paper';
 import {Font} from "react-native-paper/src/types";
-import BARSAPI from "../Common/Globals";
 
 import { MD3Theme } from 'react-native-paper';
 
@@ -32,11 +31,7 @@ export const withOpacity = (hexColor: string, percent: number)=>{
    return hexColor + _opacity.toString(16).toUpperCase();
 }
 
-export const AverageScoreToColor = (ball: string) => {
-
-
-
-  const marksColors = BARSAPI.Theme.colors.marks
+export const AverageScoreToColor = (ball: string, marksColors: CustomThemeColors['marks']) => {
   const markAsNumber = parseFloat(ball.replace(',','.'))
 
 

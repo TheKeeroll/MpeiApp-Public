@@ -77,7 +77,7 @@ const unavailableContext: LoyaltyContextValue = {
   effectiveContentAccess: false,
   adsRemovalUnlocked: false,
   canUseLightTheme: false,
-  canUseIcon: iconName => iconName === 'cool',
+  canUseIcon: iconName => iconName === 'cool' || (iconName === 'bars' && Platform.OS === 'android'),
   canUseQRFrame: frameName => frameName === 'qr-frame',
   isCatalogItemOwned: () => false,
   getCatalogItem: getLoyaltyCatalogItem,
@@ -144,14 +144,8 @@ export const LoyaltyProvider: React.FC<React.PropsWithChildren> = ({children}) =
 
   const canUseLightTheme = effectiveContentAccess || state.lightThemeUnlocked;
 
-  React.useEffect(() => {
-    if (!canUseLightTheme && !BARSAPI.Theme.dark) {
-      BARSAPI.SetTheme('dark');
-    }
-  }, [canUseLightTheme]);
-
   const canUseIcon = React.useCallback((iconName: AppIconName): boolean => (
-    iconName === 'cool'
+    iconName === 'bars' ? Platform.OS === 'android' : iconName === 'cool'
     || effectiveContentAccess
     || state.unlockedIconIds.includes(iconName as Exclude<AppIconName, 'cool'>)
   ), [effectiveContentAccess, state.unlockedIconIds]);
@@ -204,7 +198,7 @@ export const LoyaltyProvider: React.FC<React.PropsWithChildren> = ({children}) =
       case 'theme':
         return state.lightThemeUnlocked;
       case 'icon':
-        return item.iconName ? state.unlockedIconIds.includes(item.iconName) : false;
+        return item.price === 0 || (!!item.iconName && item.iconName !== 'cool' && state.unlockedIconIds.includes(item.iconName));
       case 'qr-frame':
         return item.frameName ? state.unlockedQRFrameIds.includes(item.frameName) : false;
       case 'ads-removal':

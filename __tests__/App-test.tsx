@@ -5,7 +5,7 @@ import ReactTestRenderer from 'react-test-renderer';
 
 const passThrough = ({children}: {children?: React.ReactNode}) => <>{children}</>;
 
-jest.mock('@react-navigation/native', () => ({NavigationContainer: passThrough}));
+jest.mock('@react-navigation/native', () => ({NavigationContainer: passThrough, DefaultTheme: {colors: {}}, DarkTheme: {colors: {}}}));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: passThrough,
   SafeAreaView: passThrough,
@@ -18,12 +18,11 @@ jest.mock('react-native-paper', () => ({
 }));
 jest.mock('react-redux', () => ({Provider: passThrough, useSelector: () => false}));
 jest.mock('../src/API/Redux/Store', () => ({Store: {}}));
-jest.mock('../src/Themes/Themes', () => ({THEME_DARK: {}, THEME_LIGHT: {}}));
+jest.mock('../src/Themes/Themes', () => ({THEME_DARK: {dark: true, colors: {}}, THEME_LIGHT: {dark: false, colors: {}}}));
 jest.mock('../src/Common/Globals', () => ({
   __esModule: true,
   default: {
     LoginState: 'LOGGED_IN',
-    Theme: {},
     SetLoginState: jest.fn(),
     GetCreds: () => ({login: '', password: ''}),
   },
@@ -39,7 +38,7 @@ jest.mock('../src/Screens/Login/AF2Screen', () => () => <></>);
 jest.mock('../src/Screens/Login/MandatoryQuestionnairesScreen', () => () => <></>);
 jest.mock('../src/Ads/AdsProvider', () => ({AdsProvider: passThrough}));
 jest.mock('../src/Updates/AppUpdateCheck', () => () => null);
-jest.mock('../src/Loyalty/LoyaltyProvider', () => ({LoyaltyProvider: passThrough}));
+jest.mock('../src/Loyalty/LoyaltyProvider', () => ({LoyaltyProvider: passThrough, useLoyalty: () => ({canUseLightTheme: false})}));
 jest.mock('../src/Loyalty/TokenBalanceBadge', () => () => <></>);
 jest.mock('../src/Vpn/VpnSubscriptionRuntime', () => ({}));
 jest.mock('../src/Widgets/useIOSScheduleWidgetSync', () => ({useIOSScheduleWidgetSync: jest.fn()}));
