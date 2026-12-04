@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import {AppState, NativeModules, Platform, type AppStateStatus} from 'react-native';
-import {StoreReviewProvider, useStoreReviewPrompt, useStoreReviewSettings} from '../src/Reviews/StoreReview';
+import {StoreReviewProvider, useStoreReviewPrompt, useStoreReviewRequest} from '../src/Reviews/StoreReview';
 
 let mockStored: string | undefined;
 jest.mock('../src/Common/Globals', () => ({
@@ -10,21 +10,24 @@ jest.mock('../src/Common/Globals', () => ({
     set: (_key: string, value: string) => { mockStored = value; },
   },
 }));
+jest.mock('../src/Reviews/StoreReviewModal', () => 'ReviewSheet');
+
+const sheetType = 'ReviewSheet' as React.ElementType;
 
 describe('system review requests', () => {
   const now = new Date('2026-12-04T12:00:00Z').getTime();
   const sessionGap = 30 * 60 * 1000;
-  const ninetyDays = 90 * 24 * 60 * 60 * 1000;
+  const week = 7 * 24 * 60 * 60 * 1000;
   const originalAppState = AppState.currentState;
   const originalBridge = NativeModules.MpeiStoreReview;
   const prepareReview = jest.fn<Promise<boolean>, []>();
   const requestReview = jest.fn<Promise<boolean>, []>();
   const listeners = new Map<string, (state: AppStateStatus) => void>();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
-  let settings: ReturnType<typeof useStoreReviewSettings>;
+  let review: ReturnType<typeof useStoreReviewRequest>;
 
   const Screen = ({ready}: {ready: boolean}) => {
-    settings = useStoreReviewSettings();
+    review = useStoreReviewRequest();
     useStoreReviewPrompt(ready);
     return null;
   };
@@ -47,6 +50,13 @@ describe('system review requests', () => {
     await ReactTestRenderer.act(() => listeners.get('change')?.(state));
   };
   const saved = () => JSON.parse(mockStored ?? '{}');
+  const sheets = () => renderer?.root.findAllByType(sheetType) ?? [];
+  const sheet = () => sheets()[0]!.props;
+  const showInvitation = async () => {
+    await render();
+    await wait(3500);
+    await ReactTestRenderer.act(() => sheet().onShow());
+  };
 
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(now);
@@ -56,6 +66,9 @@ describe('system review requests', () => {
     requestReview.mockReset().mockResolvedValue(true);
     NativeModules.MpeiStoreReview = {prepareReview, requestReview};
     AppState.currentState = 'active';
+    jest.spyOn(global, 'requestAnimationFrame').mockImplementation(callback =>
+      setTimeout(() => callback(Date.now()), 16) as unknown as number);
+    jest.spyOn(global, 'cancelAnimationFrame').mockImplementation(id => clearTimeout(id));
     jest.spyOn(AppState, 'addEventListener').mockImplementation((event, listener) => {
       listeners.set(event, listener);
       return {remove: () => { listeners.delete(event); }};
@@ -84,82 +97,120 @@ describe('system review requests', () => {
     await moveApp('active');
     await wait(3500);
     expect(saved().sessions).toBe(2);
-    expect(prepareReview).not.toHaveBeenCalled();
+    expect(sheets()).toHaveLength(0);
 
     await unmount();
     await render();
     await wait(3000);
     await ReactTestRenderer.act(() => listeners.get('blur')?.('active'));
     await wait(3500);
-    expect(prepareReview).not.toHaveBeenCalled();
+    expect(sheets()).toHaveLength(0);
     await ReactTestRenderer.act(() => listeners.get('focus')?.('active'));
     await wait(3499);
-    expect(prepareReview).not.toHaveBeenCalled();
+    expect(sheets()).toHaveLength(0);
     await wait(1);
-    expect(prepareReview).toHaveBeenCalledTimes(1);
-    expect(requestReview).toHaveBeenCalledTimes(1);
-    expect(saved().lastAttempt.session).toBe(3);
+    expect(sheet().visible).toBe(true);
+    await ReactTestRenderer.act(() => sheet().onShow());
+    expect(saved().lastShown.session).toBe(3);
+    expect(prepareReview).not.toHaveBeenCalled();
   });
 
-  it('waits behind other modals and drops the Android request if the screen loses focus during preparation', async () => {
+  it('waits behind other modals and resets the timer when the screen loses focus', async () => {
     mockStored = JSON.stringify({sessions: 2});
-    let finishPreparation: (prepared: boolean) => void = () => {};
-    prepareReview.mockImplementationOnce(() => new Promise(resolve => { finishPreparation = resolve; }));
     await render(true, true);
     await wait(4000);
-    expect(prepareReview).not.toHaveBeenCalled();
+    expect(sheets()).toHaveLength(0);
 
     await render();
-    await wait(3500);
-    expect(prepareReview).toHaveBeenCalledTimes(1);
+    await wait(3000);
     await render(false);
-    await ReactTestRenderer.act(() => finishPreparation(true));
-    expect(requestReview).not.toHaveBeenCalled();
-    expect(saved().lastAttempt).toBeUndefined();
+    await wait(3500);
+    expect(sheets()).toHaveLength(0);
     await render();
     await wait(3500);
-    expect(requestReview).toHaveBeenCalledTimes(1);
+    expect(sheet().visible).toBe(true);
   });
 
   it.each([
-    {sessions: 4, elapsed: ninetyDays, expected: 0},
-    {sessions: 5, elapsed: ninetyDays - 60_000, expected: 0},
-    {sessions: 5, elapsed: ninetyDays, expected: 1},
+    {sessions: 4, elapsed: week, expected: 0},
+    {sessions: 5, elapsed: week - 60_000, expected: 0},
+    {sessions: 5, elapsed: week, expected: 1},
   ])('enforces the cooldown by both sessions and time ($sessions, $elapsed)', async ({sessions, elapsed, expected}) => {
-    mockStored = JSON.stringify({sessions, lastAttempt: {session: 3, time: now - elapsed}});
+    mockStored = JSON.stringify({sessions, lastShown: {session: 3, time: now - elapsed}});
     await render();
     await wait(3500);
-    expect(requestReview).toHaveBeenCalledTimes(expected);
+    expect(sheets()).toHaveLength(expected);
   });
 
-  it('remembers the user preference and requests StoreKit directly when enabled', async () => {
+  it('records Later as a shown invitation and remembers a checked opt-out across launches', async () => {
+    mockStored = JSON.stringify({sessions: 2});
+    await showInvitation();
+    await ReactTestRenderer.act(() => sheet().onLater());
+    await wait(32);
+    expect(sheets()).toHaveLength(0);
+    expect(saved()).toMatchObject({enabled: true, lastShown: {session: 3}});
+    expect(prepareReview).not.toHaveBeenCalled();
+
+    await unmount();
+    jest.setSystemTime(now + week);
+    mockStored = JSON.stringify({...saved(), sessions: 5, lastShown: {session: 3, time: now - 60_000}});
+    await showInvitation();
+    await ReactTestRenderer.act(() => sheet().onOptOut(true));
+    expect(sheet().optedOut).toBe(true);
+    await ReactTestRenderer.act(() => sheet().onLater());
+    await unmount();
+    jest.setSystemTime(now + 2 * week);
+    mockStored = JSON.stringify({...saved(), sessions: 9});
+    await render();
+    await wait(3500);
+    expect(sheets()).toHaveLength(0);
+    expect(saved().enabled).toBe(false);
+  });
+
+  it('waits for the iOS modal to finish dismissing before calling StoreKit', async () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
     NativeModules.MpeiStoreReview = {requestReview};
     mockStored = JSON.stringify({sessions: 2});
-    await render();
-    await ReactTestRenderer.act(() => settings.setEnabled(false));
-    await unmount();
-    await render();
+    await showInvitation();
+    await ReactTestRenderer.act(() => sheet().onReview());
+    expect(sheet().visible).toBe(false);
     await wait(3500);
-    expect(settings.enabled).toBe(false);
     expect(requestReview).not.toHaveBeenCalled();
-
-    await ReactTestRenderer.act(() => settings.setEnabled(true));
-    await wait(3500);
-    expect(prepareReview).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(() => sheet().onDismiss());
     expect(requestReview).toHaveBeenCalledTimes(1);
+    expect(saved().enabled).toBe(false);
   });
 
-  it('applies the cooldown if Play is unavailable', async () => {
+  it('requests Google Play when focus returns after the invitation closes', async () => {
     mockStored = JSON.stringify({sessions: 2});
+    await showInvitation();
+    await ReactTestRenderer.act(() => listeners.get('blur')?.('active'));
+    await ReactTestRenderer.act(() => sheet().onReview());
+    await wait(100);
+    expect(prepareReview).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(() => listeners.get('focus')?.('active'));
+    await wait(32);
+    expect(prepareReview).toHaveBeenCalledTimes(1);
+    expect(requestReview).toHaveBeenCalledTimes(1);
+    expect(saved().enabled).toBe(false);
+  });
+
+  it('requests the store from Settings even when automatic invitations are blocked', async () => {
+    mockStored = JSON.stringify({enabled: false, sessions: 0, lastShown: {session: 1, time: now}});
+    await render(false, true);
+    await ReactTestRenderer.act(() => review.requestReview());
+    expect(prepareReview).toHaveBeenCalledTimes(1);
+    expect(requestReview).toHaveBeenCalledTimes(1);
+    expect(sheets()).toHaveLength(0);
+    expect(saved().enabled).toBe(false);
+  });
+
+  it('stops invitations after initiating a request even when Play cannot prepare the card', async () => {
     prepareReview.mockResolvedValue(false);
-    await render();
-    await wait(3500);
-    expect(saved().lastAttempt.session).toBe(3);
-    await render(false);
-    await render();
-    await wait(3500);
+    await render(false, true);
+    await ReactTestRenderer.act(() => review.requestReview());
     expect(prepareReview).toHaveBeenCalledTimes(1);
     expect(requestReview).not.toHaveBeenCalled();
+    expect(saved().enabled).toBe(false);
   });
 });

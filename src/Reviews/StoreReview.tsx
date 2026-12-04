@@ -1,18 +1,20 @@
 import React from 'react';
 import {AppState, NativeModules, Platform} from 'react-native';
 import BARSAPI from '../Common/Globals';
+import StoreReviewModal from './StoreReviewModal';
 
 const storageKey = 'storeReview';
 const sessionGap = 30 * 60 * 1000;
 const dwellTime = 3500;
-const retryInterval = 90 * 24 * 60 * 60 * 1000;
+const retryInterval = 7 * 24 * 60 * 60 * 1000;
 const requiredSessions = 3;
 
 type ReviewState = {
   enabled: boolean;
   sessions: number;
-  lastAttempt?: {session: number; time: number};
+  lastShown?: {session: number; time: number};
 };
+type PromptState = 'visible' | 'closing' | 'review' | null;
 
 type ReviewBridge = {
   prepareReview?: () => Promise<boolean>;
@@ -23,30 +25,30 @@ const initialState: ReviewState = {enabled: true, sessions: 0};
 
 function readState(): ReviewState {
   try {
-    const saved = JSON.parse(BARSAPI.mStorage?.getString(storageKey) ?? '{}') as Partial<ReviewState>;
+    const saved = JSON.parse(BARSAPI.mStorage?.getString(storageKey) ?? '{}') as Partial<ReviewState>
+      & {lastAttempt?: ReviewState['lastShown']};
     const sessions = typeof saved.sessions === 'number' && Number.isSafeInteger(saved.sessions)
       ? Math.max(0, saved.sessions) : 0;
-    const attempt = saved.lastAttempt;
-    const lastAttempt = attempt && Number.isSafeInteger(attempt.session)
-      && attempt.session > 0 && attempt.session <= sessions && Number.isFinite(attempt.time) && attempt.time > 0
-      ? attempt : undefined;
-    return {enabled: saved.enabled !== false, sessions, lastAttempt};
+    const shown = saved.lastShown ?? saved.lastAttempt;
+    const lastShown = shown && Number.isSafeInteger(shown.session)
+      && shown.session > 0 && shown.session <= sessions && Number.isFinite(shown.time) && shown.time > 0
+      ? shown : undefined;
+    return {enabled: saved.enabled !== false, sessions, lastShown};
   } catch {
     return initialState;
   }
 }
 
-function canRequestReview({enabled, sessions, lastAttempt}: ReviewState, now: number): boolean {
-  return enabled && sessions >= requiredSessions && (!lastAttempt
-    || (sessions - lastAttempt.session >= requiredSessions && now - lastAttempt.time >= retryInterval));
+function canShowPrompt({enabled, sessions, lastShown}: ReviewState, now: number): boolean {
+  return enabled && sessions >= requiredSessions && (!lastShown
+    || (sessions - lastShown.session >= requiredSessions && now - lastShown.time >= retryInterval));
 }
 
 const ReviewContext = React.createContext({
-  enabled: true,
-  setEnabled: (_enabled: boolean) => {},
   available: false,
   ready: false,
-  request: async (_stillFocused: () => boolean) => {},
+  show: () => {},
+  requestReview: async () => {},
 });
 
 export function StoreReviewProvider({blocked, children}: React.PropsWithChildren<{blocked: boolean}>) {
@@ -57,6 +59,12 @@ export function StoreReviewProvider({blocked, children}: React.PropsWithChildren
   const [foreground, setForeground] = React.useState(false);
   const foregroundRef = React.useRef(false);
   const requesting = React.useRef(false);
+  const [prompt, setPrompt] = React.useState<PromptState>(null);
+  const promptRef = React.useRef<PromptState>(null);
+  const movePrompt = React.useCallback((next: PromptState) => {
+    promptRef.current = next;
+    setPrompt(next);
+  }, []);
 
   const save = React.useCallback((change: Partial<ReviewState>) => {
     const next = {...current.current, ...change};
@@ -80,7 +88,10 @@ export function StoreReviewProvider({blocked, children}: React.PropsWithChildren
     const onState = (next: typeof AppState.currentState) => {
       appState = next;
       const now = Date.now();
-      if (next === 'background') backgroundSince ??= now;
+      if (next === 'background') {
+        backgroundSince ??= now;
+        if (promptRef.current === 'review') movePrompt('closing');
+      }
       if (next === 'active') {
         if (!started || (backgroundSince !== undefined && now - backgroundSince >= sessionGap)) {
           save({sessions: current.current.sessions + 1});
@@ -101,44 +112,70 @@ export function StoreReviewProvider({blocked, children}: React.PropsWithChildren
       change.remove();
       windowEvents.forEach(subscription => subscription.remove());
     };
-  }, [available, save]);
+  }, [available, movePrompt, save]);
 
   const blockedRef = React.useRef(blocked);
   React.useLayoutEffect(() => { blockedRef.current = blocked; }, [blocked]);
-  const request = React.useCallback(async (stillFocused: () => boolean) => {
-    const eligible = () => stillFocused() && foregroundRef.current && !blockedRef.current
-      && canRequestReview(current.current, Date.now());
-    if (!bridge || requesting.current || !eligible()) return;
+  const show = React.useCallback(() => {
+    if (!available || promptRef.current || !foregroundRef.current || blockedRef.current
+      || !canShowPrompt(current.current, Date.now())) return;
+    movePrompt('visible');
+  }, [available, movePrompt]);
 
+  const requestReview = React.useCallback(async () => {
+    if (!bridge || requesting.current || !foregroundRef.current) return;
     requesting.current = true;
     try {
-      const prepared = !bridge.prepareReview || await bridge.prepareReview();
-      if (!eligible()) return;
-      // Neither store tells the app whether a review card was shown or completed.
-      save({lastAttempt: {session: current.current.sessions, time: Date.now()}});
-      if (prepared) await bridge.requestReview();
+      const preparation = bridge.prepareReview?.();
+      const attempt = preparation ?? bridge.requestReview();
+      // The store does not report whether a rating was submitted.
+      save({enabled: false});
+      const prepared = await attempt;
+      if (preparation && prepared && foregroundRef.current) await bridge.requestReview();
     } catch { /* A missing or unavailable store is normal on some devices. */ }
     finally { requesting.current = false; }
   }, [bridge, save]);
 
-  const setEnabled = React.useCallback((enabled: boolean) => save({enabled}), [save]);
-  const ready = available && foreground && !blocked && canRequestReview(state, Date.now());
-  const value = React.useMemo(() => ({available, enabled: state.enabled, setEnabled, ready, request}),
-    [available, ready, request, setEnabled, state.enabled]);
-  return <ReviewContext.Provider value={value}>{children}</ReviewContext.Provider>;
+  const handleDismiss = React.useCallback(() => {
+    const action = promptRef.current;
+    if (action !== 'closing' && action !== 'review') return;
+    movePrompt(null);
+    if (action === 'review') void requestReview();
+  }, [movePrompt, requestReview]);
+
+  React.useEffect(() => {
+    if (blocked && promptRef.current === 'visible') movePrompt('closing');
+  }, [blocked, movePrompt]);
+
+  React.useEffect(() => {
+    // On Android Modal has no onDismiss event. Wait until its Activity has focus again.
+    if (Platform.OS === 'ios' || (prompt !== 'closing' && (prompt !== 'review' || !foreground))) return;
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(handleDismiss); });
+    return () => cancelAnimationFrame(frame);
+  }, [foreground, handleDismiss, prompt]);
+
+  const ready = available && !prompt && foreground && !blocked && canShowPrompt(state, Date.now());
+  const value = React.useMemo(() => ({available, ready, show, requestReview}), [available, ready, show, requestReview]);
+  return <ReviewContext.Provider value={value}>
+    {children}
+    {prompt && <StoreReviewModal visible={prompt === 'visible'} optedOut={!state.enabled}
+      onOptOut={checked => save({enabled: !checked})}
+      onShow={() => {
+        if (promptRef.current === 'visible') save({lastShown: {session: current.current.sessions, time: Date.now()}});
+      }}
+      onLater={() => { if (promptRef.current === 'visible') movePrompt('closing'); }}
+      onReview={() => { if (promptRef.current === 'visible') movePrompt('review'); }}
+      onDismiss={handleDismiss}/>}
+  </ReviewContext.Provider>;
 }
 
-export const useStoreReviewSettings = () => React.useContext(ReviewContext);
+export const useStoreReviewRequest = () => React.useContext(ReviewContext);
 
 export function useStoreReviewPrompt(screenReady: boolean) {
-  const {ready, request} = React.useContext(ReviewContext);
+  const {ready, show} = React.useContext(ReviewContext);
   React.useEffect(() => {
     if (!ready || !screenReady) return;
-    let focused = true;
-    const timer = setTimeout(() => { void request(() => focused); }, dwellTime);
-    return () => {
-      focused = false;
-      clearTimeout(timer);
-    };
-  }, [ready, request, screenReady]);
+    const timer = setTimeout(show, dwellTime);
+    return () => clearTimeout(timer);
+  }, [ready, show, screenReady]);
 }
