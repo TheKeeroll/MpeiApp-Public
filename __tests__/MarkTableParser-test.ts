@@ -16,6 +16,16 @@ it('keeps initials, supervisors, and the subject without a teacher field', () =>
     .toMatchObject({name: 'Практика', teacher: {name: '-'}, examType: 'зачёт (без оценки)', passUpUntil: '15.06.2027'});
 });
 
+it.each([
+  ['зачёт (без оценки) (по совокупности), 2ЗЕ', 'зачёт (без оценки)'],
+  ['зачет с оценкой (по совокупности), 3ЗЕ', 'зачёт с оценкой'],
+  ['3ЗЕ (зачёт (с оценкой) (по совокупности))', 'зачёт с оценкой'],
+])('separates the coursework marker from the attestation and teacher in %s', (suffix, examType) => {
+  expect(parseDisciplineHeader(`История науки, Иванова Н.Н., ${suffix} сдать до 24.12.2026`))
+    .toMatchObject({name: 'История науки', teacher: {name: 'Иванова Н.Н.'},
+      examType, assessedByCoursework: true, passUpUntil: '24.12.2026'});
+});
+
 it('uses the same field parser for the marks table and retains the auto-mark link', () => {
   const result = parseMarks(`
     <select class="ddl_StudyFilterSemester"><option value="19" selected>Весенний семестр</option></select>
@@ -24,8 +34,13 @@ it('uses the same field parser for the marks table and retains the auto-mark lin
       <a data-ss-exam-auto-id="149">получить оценку ПА</a>
     </div>
     <table class="collapse" id="s_ss1"><tr></tr><tr></tr></table>
+    <div class="my-2">История науки, Иванова Н.Н., зачёт (без оценки) (по совокупности), 2ЗЕ</div>
+    <table class="collapse" id="s_ss2"><tr></tr><tr></tr></table>
   `);
   expect(result).toMatchObject({semesterID: '19', disciplines: [{
-    name: 'Высшая математика 1', teacher: {name: 'Чан Ба Ле Хоанг'}, examType: 'экзамен', examAutoId: '149',
+    name: 'Высшая математика 1', teacher: {name: 'Чан Ба Ле Хоанг'}, examType: 'экзамен',
+    assessedByCoursework: false, examAutoId: '149',
+  }, {
+    name: 'История науки', teacher: {name: 'Иванова Н.Н.'}, examType: 'зачёт (без оценки)', assessedByCoursework: true,
   }]});
 });
