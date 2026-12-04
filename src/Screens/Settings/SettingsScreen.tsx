@@ -18,6 +18,7 @@ import {
     ListButton,
     IconSelector,
     ListSeparator,
+    ListSwitch,
     ListText,
     openSupportChat,
     QRFrameSelector,
@@ -25,6 +26,7 @@ import {
 import {withOpacity, CustomTheme} from "../../Themes/Themes"
 import BARSAPI from "../../Common/Globals"
 import {APP_CONFIG} from "../../Common/Config"
+import {APP_STORE_PAGES} from '../../Common/Constants';
 import type {AppIconName, QRFrameName} from "../../API/BARS";
 import {
     getIconLoyaltyCatalogItem,
@@ -40,11 +42,13 @@ import AdPrivacySettingsButton from '../../Ads/AdPrivacySettingsButton';
 import {PRIVACY_POLICY_URL, TERMS_OF_USE_URL} from '../../Ads/AdPrivacyPreferences';
 import {AppearancePanel} from './AppearanceControls';
 import {availableAppIcons} from './IconAppearance';
+import {useStoreReviewSettings} from '../../Reviews/StoreReview';
 
 const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
     const [isMonetizationExplanationVisible, setMonetizationExplanationVisible] = useState(false)
     const {canUseIcon, canUseLightTheme, canUseQRFrame, state} = useLoyalty()
+    const reviewSettings = useStoreReviewSettings();
     const allQRFrames: QRFrameName[] = ['qr-frame', 'empty', 'qr-frame-black', 'qr-frame-green', 'qr-frame-red']
     const availableIcons = availableAppIcons.filter(canUseIcon)
     const availableQRFrames = allQRFrames.filter(canUseQRFrame)
@@ -152,15 +156,18 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     }
                                 title={'ЛС разработчика в Telegram'} onPress={() => openSupportChat("tg")}/>
                     <ListSeparator title={'Оставить оценку/отзыв'}/>
+                    {reviewSettings.available && <ListSwitch title="Предлагать оценить приложение"
+                        value={reviewSettings.enabled} onPress={reviewSettings.setEnabled}
+                        icon={<McIcon name="star-outline" size={25} color={withOpacity(colors.text, 80)}/>}/>}
                     {Platform.OS === 'android' && <ListButton icon={
                         <EnIcon name={'google-play'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
-                                title={'Страница приложения в Google Play'} onPress={()=>Linking.openURL('https://play.google.com/store/apps/details?id=com.mpeiapp')}/>
+                                title={'Страница приложения в Google Play'} onPress={() => Linking.openURL(APP_STORE_PAGES.android.url)}/>
                     }
                     {Platform.OS === 'ios' && <ListButton icon={
                         <FIcon name={'app-store'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center',color: withOpacity(colors.text, 80)}}/>
                     }
-                                title={'Страница приложения в App Store'} onPress={()=>Linking.openURL('https://apps.apple.com/ru/app/mpeiapp/id1618910681')}/>
+                                title={'Страница приложения в App Store'} onPress={() => Linking.openURL(APP_STORE_PAGES.ios.url + '?action=write-review')}/>
                     }
                     {__DEV__ &&
                     <Fragment>

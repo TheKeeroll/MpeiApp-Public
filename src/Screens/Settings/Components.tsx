@@ -48,6 +48,7 @@ export const ListSwitch: React.FC<{
                 </View>
                 <View style={{minWidth: 56, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center'}}>
                     <Switch
+                        accessibilityLabel={props.title}
                         value={props.value}
                         disabled={disabled}
                         onValueChange={props.onPress}

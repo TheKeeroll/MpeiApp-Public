@@ -17,6 +17,7 @@ class MainApplication : Application(), ReactApplication {
                 add(DeviceArchitecturePackage())
                 add(MailTransportPackage())
                 add(SystemPalettePackage())
+                add(StoreReviewPackage())
             },
         )
     }

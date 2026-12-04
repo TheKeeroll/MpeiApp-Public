@@ -17,7 +17,7 @@ import {} from './src/Extentions/date_e';
 import LoginScreenWrapper, { LoginScreenHeader } from "./src/Screens/Login/LoginScreen";
 import AF2Screen from "./src/Screens/Login/AF2Screen";
 import MandatoryQuestionnairesScreen from './src/Screens/Login/MandatoryQuestionnairesScreen';
-import {AdsProvider} from "./src/Ads/AdsProvider";
+import {AdsProvider, useAds} from "./src/Ads/AdsProvider";
 import {LoyaltyProvider} from "./src/Loyalty/LoyaltyProvider";
 import TokenBalanceBadge from "./src/Loyalty/TokenBalanceBadge";
 import {LOADING_PROGRESS_KEYS} from "./src/Loading/LoadingProgressKeys";
@@ -26,10 +26,13 @@ import {useIOSScheduleWidgetSync} from './src/Widgets/useIOSScheduleWidgetSync';
 import {useAndroidScheduleWidgetSync} from './src/Widgets/useAndroidScheduleWidgetSync';
 import AppUpdateCheck from './src/Updates/AppUpdateCheck';
 import {MailSessionProvider} from './src/Mail/MailSession';
+import {StoreReviewProvider} from './src/Reviews/StoreReview';
 const App: React.FC = () =>{
 
   const {colors} = useTheme<CustomTheme>()
   const [loggedIn, setLoggedIn] = useState<LoginState>(BARSAPI.LoginState)
+  const [updatePending, setUpdatePending] = useState(true);
+  const {isPrivacyModalVisible} = useAds();
   const legacyMail = useSelector((state: RootState) =>
     (state.Mail.status === 'LOADED' || BARSAPI.TestMode) && state.Mail.data?.mode === 'legacy');
   useIOSScheduleWidgetSync(loggedIn);
@@ -63,9 +66,11 @@ const App: React.FC = () =>{
       case "LOGGED_IN": return <Navigator/>
     }
   }
-  return <MailSessionProvider barsLoggedIn={loggedIn === 'LOGGED_IN'} legacy={legacyMail}>
-    {renderScreen()}<AppUpdateCheck loginState={loggedIn}/>
-  </MailSessionProvider>;
+  return <StoreReviewProvider blocked={loggedIn !== 'LOGGED_IN' || updatePending || isPrivacyModalVisible}>
+    <MailSessionProvider barsLoggedIn={loggedIn === 'LOGGED_IN'} legacy={legacyMail}>
+      {renderScreen()}<AppUpdateCheck loginState={loggedIn} onPendingChange={setUpdatePending}/>
+    </MailSessionProvider>
+  </StoreReviewProvider>;
 }
 
 

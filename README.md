@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="https://github.com/TheKeeroll/MpeiApp-Public/actions/workflows/ci.yml"><img src="./assets/images/README/badges/ci.svg" alt="GitHub Actions · ветка dev" /></a>
-  <a href="#проверки-и-доставка"><img src="./assets/images/README/badges/jest.svg" alt="715 тестов Jest" /></a>
+  <a href="#проверки-и-доставка"><img src="./assets/images/README/badges/jest.svg" alt="723 теста Jest" /></a>
   <a href="#проверки-и-доставка"><img src="./assets/images/README/badges/proxy-tests.svg" alt="93 теста proxy в релизе 2.6.0" /></a>
   <a href="#проверки-и-доставка"><img src="./assets/images/README/badges/swift-tests.svg" alt="13 Swift-тестов виджета в релизе 2.6.0" /></a>
 </p>
@@ -145,7 +145,7 @@ flowchart TB
 ## Проверки и доставка
 
 <!-- project:tests:start -->
-Клиент: **715 тестов Jest в 64 наборах** — результат последнего полного успешного прогона.
+Клиент: **723 теста Jest в 65 наборах** — результат последнего полного успешного прогона.
 <!-- project:tests:end -->
 
 Для proxy и модели iOS-виджета зафиксированная база релиза 2.6.0 — **93 теста** и **13 Swift-тестов** соответственно. Чип CI ведёт к результатам workflow ветки `dev`.
