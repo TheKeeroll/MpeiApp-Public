@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import {Animated, AppState, TouchableOpacity, View} from 'react-native';
+import {Animated, AppState, Linking, TouchableOpacity, View} from 'react-native';
+import {testPartnerPromo} from '../src/Vpn/PartnerPromo';
 import type {PromoViewport} from '../src/Vpn/DragoNetPromoBanner';
 
 const mockNavigation = {dispatch: jest.fn(), isFocused: () => true, addListener: jest.fn(() => () => undefined)};
@@ -34,6 +35,19 @@ describe('DragoNet banner native measurements', () => {
     jest.useRealTimers();
   });
   const frame = () => tree.root.findAllByType(View).find(node => node.props.style?.maxWidth === 560)!.instance;
+
+  it('renders partner copy and opens the partner URL instead of navigating to DragoNet', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const opportunity = {selected: true, counted: false, partner: testPartnerPromo};
+    await ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(<DragoNetPromoBanner opportunity={opportunity} viewportRef={viewportRef} refreshRef={refreshRef}/>);
+    });
+    const banner = tree.root.findByType(TouchableOpacity);
+    expect(banner.props.accessibilityLabel).toBe('Partner test. Partner test slogan. Partner test details. Partner test link');
+    await ReactTestRenderer.act(() => banner.props.onPress());
+    expect(open).toHaveBeenCalledWith(testPartnerPromo.url);
+    expect(mockNavigation.dispatch).not.toHaveBeenCalled();
+  });
 
   it('counts only measured visibility and opens the nested Settings destination from the whole banner', async () => {
     const opportunity = dragoNetPromoService.createOpportunity(0);

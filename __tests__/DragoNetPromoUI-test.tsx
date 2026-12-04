@@ -6,6 +6,8 @@ let mockFocused = true;
 let mockContentAccess = false;
 let mockAdsRemoval = false;
 let mockSelected = true;
+let mockTestMode = false;
+jest.mock('../src/Common/Globals', () => ({__esModule: true, default: {get TestMode() {return mockTestMode;}}}));
 jest.mock('@react-navigation/native', () => ({useIsFocused: () => mockFocused}));
 jest.mock('../src/Loyalty/LoyaltyProvider', () => ({useLoyalty: () => ({effectiveContentAccess: mockContentAccess, adsRemovalUnlocked: mockAdsRemoval})}));
 jest.mock('../src/Vpn/DragoNetPromoBanner', () => {
@@ -13,7 +15,7 @@ jest.mock('../src/Vpn/DragoNetPromoBanner', () => {
   return (props: Record<string, unknown>) => React.createElement('DragoNetPromoMock', props);
 });
 const {useDragoNetPromo} = require('../src/Vpn/useDragoNetPromo');
-const {dragoNetPromoService} = require('../src/Vpn/DragoNetPromoService');
+const {dragoNetPromoService, testPartnerPromoService} = require('../src/Vpn/DragoNetPromoService');
 
 const Harness: React.FC<{visitKey?: string; eligible?: boolean; mounted?: boolean}> = ({visitKey = 'tasks', eligible = true, mounted = true}) => {
   const promo = useDragoNetPromo(visitKey, eligible);
@@ -24,7 +26,7 @@ describe('DragoNet promotion visits', () => {
   let tree: ReactTestRenderer.ReactTestRenderer;
   let choose: jest.SpyInstance;
   beforeEach(() => {
-    mockFocused = true; mockContentAccess = false; mockAdsRemoval = false; mockSelected = true;
+    mockFocused = true; mockContentAccess = false; mockAdsRemoval = false; mockSelected = true; mockTestMode = false;
     choose = jest.spyOn(dragoNetPromoService, 'createOpportunity').mockImplementation(() => ({selected: mockSelected, counted: false}));
   });
   afterEach(async () => {
@@ -32,6 +34,19 @@ describe('DragoNet promotion visits', () => {
     jest.restoreAllMocks();
   });
   const banners = () => tree.root.findAll(node => typeof node.type === 'string' && Boolean(node.props.opportunity));
+
+  it('only uses the placeholder campaign in the built-in test account', async () => {
+    jest.spyOn(testPartnerPromoService, 'createOpportunity').mockImplementation(() =>
+      ({selected: true, counted: false, partner: {id: 'partner-test'}}));
+    await ReactTestRenderer.act(() => { tree = ReactTestRenderer.create(<Harness/>); });
+    expect(banners()[0]!.props.opportunity.partner).toBeUndefined();
+    mockTestMode = true;
+    await ReactTestRenderer.act(() => tree.update(<Harness/>));
+    expect(banners()[0]!.props.opportunity.partner.id).toBe('partner-test');
+    mockTestMode = false;
+    await ReactTestRenderer.act(() => tree.update(<Harness/>));
+    expect(banners()[0]!.props.opportunity.partner).toBeUndefined();
+  });
 
   it('chooses once per visit and retains the decision and impression across footer remounts', async () => {
     await ReactTestRenderer.act(() => { tree = ReactTestRenderer.create(<Harness/>); });

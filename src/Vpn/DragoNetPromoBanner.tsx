@@ -1,5 +1,5 @@
 import React from 'react';
-import {AppState, Image, StyleSheet, Text, TouchableOpacity, View, type LayoutChangeEvent} from 'react-native';
+import {Alert, AppState, Image, Linking, StyleSheet, Text, TouchableOpacity, View, type LayoutChangeEvent} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {useTheme} from 'react-native-paper';
 import MaterialIcons from "@react-native-vector-icons/material-icons/static";
@@ -14,7 +14,9 @@ export type PromoViewport = {
   refreshRef: React.RefObject<() => void>;
 };
 
-const DragoNetPromoBanner: React.FC<PromoViewport & {opportunity: DragoNetPromoOpportunity}> = ({opportunity, viewportRef, refreshRef}) => {
+const DragoNetPromoBanner: React.FC<PromoViewport & {
+  opportunity: DragoNetPromoOpportunity; service?: typeof dragoNetPromoService;
+}> = ({opportunity, service = dragoNetPromoService, viewportRef, refreshRef}) => {
   const {colors} = useTheme<CustomTheme>();
   const navigation = useNavigation();
   const frameRef = React.useRef<React.ComponentRef<typeof View>>(null);
@@ -24,8 +26,8 @@ const DragoNetPromoBanner: React.FC<PromoViewport & {opportunity: DragoNetPromoO
     AppState.currentState === 'active' && navigation.isFocused() && isDragoNetPromoRouteVisible(navigation.getState?.())
   ), [navigation]);
   const tracker = React.useMemo(() => new DragoNetPromoImpressionTracker(
-    dragoNetPromoService, opportunity, canRecord,
-  ), [opportunity, canRecord]);
+    service, opportunity, canRecord,
+  ), [service, opportunity, canRecord]);
   const measure = React.useCallback(() => {
     const sequence = ++measurement.current;
     if (!frameRef.current || !viewportRef.current || !canRecord()) {
@@ -66,31 +68,37 @@ const DragoNetPromoBanner: React.FC<PromoViewport & {opportunity: DragoNetPromoO
     setSize(previous => previous.width === width && previous.height === height ? previous : {width, height});
     measure();
   };
-  const art = Image.resolveAssetSource(DRAGONET_PROMO_ART);
+  const partner = opportunity.partner;
+  const artwork = partner?.artwork ?? DRAGONET_PROMO_ART;
+  const art = Image.resolveAssetSource(artwork);
   const artFrame = getDragoNetBannerArtFrame(size.width, size.height, art?.width ?? 941, art?.height ?? 1430);
   return (
     <View ref={frameRef} collapsable={false} onLayout={onLayout} style={{width: '94%', maxWidth: 560, alignSelf: 'center', marginTop: 12, marginBottom: 8}}>
       <TouchableOpacity
         accessibilityRole="button"
-        accessibilityLabel={'DragoNet. Чтобы был не "Чебурнет" — подключайте DragoNet! Сервисы РФ доступны без отключения VPN. От 80 рублей в месяц.'}
-        accessibilityHint="Открывает блок DragoNet в разделе «Прочее»"
-        onPress={() => navigateToDragoNet(navigation)}
+        accessibilityLabel={partner ? [partner.title, partner.slogan, partner.leftCaption, partner.rightCaption].join('. ')
+          : 'DragoNet. Чтобы был не "Чебурнет" — подключайте DragoNet! Сервисы РФ доступны без отключения VPN. От 80 рублей в месяц.'}
+        accessibilityHint={partner ? 'Открывает сайт партнёра' : 'Открывает блок DragoNet в разделе «Прочее»'}
+        onPress={() => {
+          if (partner) void Linking.openURL(partner.url).catch(() => Alert.alert('Не удалось открыть сайт партнёра'));
+          else navigateToDragoNet(navigation);
+        }}
         style={{borderRadius: 10, overflow: 'hidden', backgroundColor: colors.primary}}
       >
         <View style={{width: '100%'}}>
-          <Image source={DRAGONET_PROMO_ART} accessible={false} style={[StyleSheet.absoluteFill, {width: '100%', height: '100%', resizeMode: 'cover'}, artFrame]}/>
+          <Image source={artwork} accessible={false} style={[StyleSheet.absoluteFill, {width: '100%', height: '100%', resizeMode: 'cover'}, artFrame]}/>
           <View style={{paddingHorizontal: 12, paddingVertical: 10, backgroundColor: withOpacity('#09070B', 78)}}>
             <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6}}>
-              <Text style={{maxWidth: '100%', color: colors.accent, fontSize: 19, fontWeight: 'bold'}}>Drago{'\u200B'}Net</Text>
+              <Text style={{maxWidth: '100%', color: colors.accent, fontSize: 19, fontWeight: 'bold'}}>{partner?.title ?? 'Drago\u200BNet'}</Text>
               <View style={{maxWidth: 190, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 5, backgroundColor: withOpacity('#120B24', 76)}}>
-                <DragoNetSlogan/>
+                {partner ? <Text style={{color: '#FFFFFF', fontSize: 13}}>{partner.slogan}</Text> : <DragoNetSlogan/>}
               </View>
             </View>
-            <PromoAppIconsMarquee scale={0.56}/>
+            {!partner && <PromoAppIconsMarquee scale={0.56}/>}
             <View style={{marginTop: 6, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10}}>
-              <Text style={{flexGrow: 1, flexBasis: 150, color: '#FFFFFF', fontSize: 12, lineHeight: 16}}>сервисы РФ доступны без отключения VPN</Text>
+              <Text style={{flexGrow: 1, flexBasis: 150, color: '#FFFFFF', fontSize: 12, lineHeight: 16}}>{partner?.leftCaption ?? 'сервисы РФ доступны без отключения VPN'}</Text>
               <View style={{flexDirection: 'row', alignItems: 'center', gap: 4}}>
-                <Text style={{color: colors.accent, fontSize: 13, fontWeight: 'bold'}}>от 80 ₽/месяц</Text>
+                <Text style={{color: colors.accent, fontSize: 13, fontWeight: 'bold'}}>{partner?.rightCaption ?? 'от 80 ₽/месяц'}</Text>
                 <MaterialIcons name="chevron-right" size={20} color={colors.accent}/>
               </View>
             </View>
