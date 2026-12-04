@@ -1,6 +1,7 @@
 import {getMoscowDate, isNonTodayScheduleDate, millisecondsUntilMoscowMidnight} from '../src/Common/MoscowDate';
 import {initialDragoNetPromoState, isDragoNetPromoAllowed, shouldShowDragoNetPromo} from '../src/Vpn/DragoNetPromoPolicy';
 import {DragoNetPromoService} from '../src/Vpn/DragoNetPromoService';
+import {testPartnerPromo} from '../src/Vpn/PartnerPromo';
 import {DragoNetPromoImpressionTracker, getVisibleAreaFraction, isDragoNetPromoRouteVisible} from '../src/Vpn/DragoNetPromoVisibility';
 
 const storage = () => {
@@ -168,6 +169,49 @@ describe('DragoNet actual impressions', () => {
     expect(isDragoNetPromoRouteVisible({type: 'drawer', default: 'closed', history: [{type: 'drawer', status: 'open'}]})).toBe(false);
     expect(isDragoNetPromoRouteVisible({type: 'drawer', default: 'open', history: [{type: 'drawer', status: 'closed'}]})).toBe(true);
     expect(isDragoNetPromoRouteVisible({type: 'stack'})).toBe(true);
+  });
+});
+
+describe('partner fallback', () => {
+  it('only considers partners after DragoNet misses and uses exact 75% and 33% boundaries', () => {
+    const data = storage();
+    const service = new DragoNetPromoService(data, [testPartnerPromo]);
+    const roll = jest.fn(() => 0.749);
+    expect(service.createOpportunity(0, roll).partner).toBeUndefined();
+    expect(roll).not.toHaveBeenCalled();
+    expect(service.createOpportunity(0.9, () => 0.75).selected).toBe(false);
+    for (let count = 0; count < 10; count++) {
+      expect(service.recordImpression(service.createOpportunity(0.9, roll))).toBe(true);
+    }
+    const restored = new DragoNetPromoService(data, [testPartnerPromo]);
+    expect(restored.createOpportunity(0.9, () => 0.33).selected).toBe(false);
+    for (let count = 0; count < 25; count++) {
+      expect(restored.recordImpression(restored.createOpportunity(0.9, () => 0.329))).toBe(true);
+    }
+    expect(restored.createOpportunity(0.9, roll).partner).toBe(testPartnerPromo);
+    expect(restored.getState()).toEqual(initialDragoNetPromoState());
+  });
+
+  it('rolls independently in queue order and rotates only a counted winner, including across restart', () => {
+    const data = storage();
+    const lower = {...testPartnerPromo, id: 'lower', primaryProbability: 0.4};
+    const partners = [lower, testPartnerPromo];
+    const service = new DragoNetPromoService(data, partners);
+    const eligible = () => 0.1;
+    const unviewed = service.createOpportunity(0.9, eligible);
+    expect(unviewed.partner).toBe(testPartnerPromo);
+    expect(service.createOpportunity(0.9, eligible).partner).toBe(testPartnerPromo);
+    const roll = jest.fn().mockReturnValueOnce(0.9).mockReturnValueOnce(0.3);
+    expect(service.createOpportunity(0.9, roll).partner).toBe(lower);
+    expect(roll).toHaveBeenCalledTimes(2);
+    expect(service.createOpportunity(0.9, () => 0.95).selected).toBe(false);
+    expect(service.recordImpression(unviewed)).toBe(true);
+    const restored = new DragoNetPromoService(data, partners);
+    expect(restored.recordImpression(unviewed)).toBe(false);
+    expect(restored.createOpportunity(0.9, eligible).partner).toBe(lower);
+    const replacement = {...testPartnerPromo, id: 'replacement'};
+    expect(new DragoNetPromoService(data, [replacement, lower]).createOpportunity(0.9, eligible).partner).toBe(lower);
+    expect(new DragoNetPromoService(data, []).createOpportunity(0.9, eligible).selected).toBe(false);
   });
 });
 

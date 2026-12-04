@@ -17,8 +17,8 @@ export const normalizeDragoNetPromoState = (value: unknown): DragoNetPromoState 
   return {version: 1, phase: state.phase!, impressions: state.impressions!};
 };
 
-export const shouldShowDragoNetPromo = (state: DragoNetPromoState, random: number): boolean => (
-  Number.isFinite(random) && random >= 0 && random < (state.phase === 'primary' ? 0.5 : 0.15)
+export const shouldShowDragoNetPromo = (state: DragoNetPromoState, random: number, primary = 0.5, reduced = 0.15): boolean => (
+  Number.isFinite(random) && random >= 0 && random < (state.phase === 'primary' ? primary : reduced)
 );
 
 export const recordDragoNetPromoImpression = (state: DragoNetPromoState): DragoNetPromoState => {
