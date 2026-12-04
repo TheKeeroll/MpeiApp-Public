@@ -1,5 +1,5 @@
 import {mailPagePath, parseInbox, parseMessage} from '../src/Mail/OwaReader';
-import {addressFromSender, confirmMailSent, mailActionRedirect, mailReplyPath, mailSendForm,
+import {addressFromSender, confirmMailSent, inboxRecipients, mailActionRedirect, mailReplyPath, mailSendForm,
   parseMailCorrespondent, parseMailDirectoryAddress} from '../src/Mail/OwaCompose';
 import {isPayslipSender, readPayslipAmount} from '../src/Mail/PayslipMail';
 
@@ -115,6 +115,23 @@ describe('OWA Light reader', () => {
     const cells = '<table><tr><td class="txvl">student@example.test</td><td>different@example.test</td></tr></table>';
     expect(parseMailDirectoryAddress(cells)).toBe('student@example.test');
     expect(parseMailDirectoryAddress(cells.replace('<td>different', '<td class="txvl">different'))).toBeUndefined();
+  });
+
+  it('lists unique people and omits the Prometheus and payslip mailing systems', () => {
+    const inbox = [
+      {id: 'name', sender: 'Студент  Первый'},
+      {id: 'email', sender: 'От: «Студент Первый» <Student@example.test>'},
+      {id: 'same-email', sender: 'Другой формат [student@example.test]'},
+      {id: 'namesake', sender: 'Студент Первый (other@example.test)'},
+      {id: 'directory', sender: 'Сотрудник'},
+      {id: 'directory-repeat', sender: '  СОТРУДНИК '},
+      {id: 'prometheus', sender: 'СДО  Прометей [bot@example.test]'},
+      {id: 'prometheus-address', sender: 'BOT@example.test'},
+      {id: 'payslips', sender: 'Автоматизированная система рассылки расчётных листков'},
+      {id: 'payslips-address', sender: 'payslips@mpei.ru'},
+      {id: 'payslips-short', sender: 'Автоматизированн…', subject: 'Расчетный листок за 09 месяц'},
+    ].map(row => ({subject: 'Письмо', unread: false, ...row}));
+    expect(inboxRecipients(inbox).map(row => row.id)).toEqual(['email', 'namesake', 'directory']);
   });
 });
 

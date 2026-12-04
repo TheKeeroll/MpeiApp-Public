@@ -5,7 +5,7 @@ import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {YANDEX_INLINE_AD_PLACEMENTS} from '../../Ads/AdPlacements';
 import {useDeferredInlineAd} from '../../Ads/useDeferredInlineAd';
 import {useMailSession} from '../../Mail/MailSession';
-import {isMailAddress, type MailDraft} from '../../Mail/OwaCompose';
+import {inboxRecipients, isMailAddress, type MailDraft} from '../../Mail/OwaCompose';
 import type {OutgoingFile} from '../../Mail/OwaDialogs';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
@@ -42,7 +42,7 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
   const staged = React.useRef<OutgoingFile[]>([]);
   const mounted = React.useRef(false);
   const pending = React.useRef(false);
-  const contacts = firstInbox?.messages.filter(row => row.sender) ?? [];
+  const contacts = React.useMemo(() => inboxRecipients(firstInbox?.messages ?? []), [firstInbox?.messages]);
   const theme = mailInputTheme(colors);
   const title = reply ? 'Ответить' : draft ? 'Черновик' : 'Новое письмо';
   const savedAttachments = draft?.attachments.length ?? 0;
