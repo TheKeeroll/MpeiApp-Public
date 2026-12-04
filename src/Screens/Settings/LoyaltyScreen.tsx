@@ -1,5 +1,5 @@
 import React from 'react';
-import {Alert, Image, type ImageSourcePropType, ScrollView, Text, TouchableOpacity, View} from 'react-native';
+import {Alert, Image, type ImageSourcePropType, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
 import {useTheme} from 'react-native-paper';
 import MaterialIcons from "@react-native-vector-icons/material-icons/static";
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
@@ -9,16 +9,9 @@ import {getLoyaltyCatalogItem, LOYALTY_CATALOG, type LoyaltyCatalogItem} from '.
 import {showInsufficientTokensAlert} from '../../Loyalty/LoyaltyAlerts';
 import {useLoyalty} from '../../Loyalty/LoyaltyProvider';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
-import type {AppIconName, QRFrameName} from '../../API/BARS';
-
-const iconPreviewSources: Record<Exclude<AppIconName, 'cool'>, ImageSourcePropType> = {
-  dragons: require('../../../assets/images/dragons.webp'),
-  simple: require('../../../assets/images/simple.webp'),
-  matterial: require('../../../assets/images/matterial.webp'),
-  gold: require('../../../assets/images/gold.webp'),
-  crymat: require('../../../assets/images/crymat.webp'),
-  crysign: require('../../../assets/images/crysign.webp'),
-};
+import type {QRFrameName} from '../../API/BARS';
+import {AppearanceChoice, AppearanceControls, appearanceSummary} from './AppearanceControls';
+import {hasThemedIcon, iconPreviews} from './IconAppearance';
 
 const qrFramePreviewSources: Record<Exclude<QRFrameName, 'qr-frame'>, ImageSourcePropType> = {
   empty: require('../../../assets/images/QRScan/qr-no_frame_text.webp'),
@@ -31,7 +24,7 @@ const CatalogPreview: React.FC<{item: LoyaltyCatalogItem, owned: boolean}> = ({i
   const {colors} = useTheme<CustomTheme>();
 
   if (item.kind === 'icon' && item.iconName) {
-    return <Image source={iconPreviewSources[item.iconName]} style={{height: 46, width: 46, borderRadius: 10, opacity: owned ? .75 : 1}}/>;
+    return <Image source={iconPreviews[item.iconName]} style={{height: 46, width: 46, borderRadius: 10, opacity: owned ? .75 : 1}}/>;
   }
 
   if (item.kind === 'qr-frame' && item.frameName) {
@@ -41,11 +34,17 @@ const CatalogPreview: React.FC<{item: LoyaltyCatalogItem, owned: boolean}> = ({i
   return <MaterialIcons name="light-mode" size={29} color={owned ? colors.accent : colors.textUnderline}/>;
 };
 
-const customizationCatalog = LOYALTY_CATALOG.filter(item => item.kind !== 'ads-removal');
+const customizationCatalog = LOYALTY_CATALOG.filter(item => item.kind !== 'ads-removal'
+  && (Platform.OS === 'android' || (item.iconName !== 'bars' && item.iconName !== 'cool')));
+const categories = [
+  {id: 'all', title: 'Все'}, {id: 'theme', title: 'Темы'}, {id: 'icon', title: 'Иконки'}, {id: 'qr-frame', title: 'QR-рамки'},
+] as const;
 const adsRemovalItem = getLoyaltyCatalogItem('ads-removal');
 
 const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
   const {colors} = useTheme<CustomTheme>();
+  const [category, setCategory] = React.useState<typeof categories[number]['id']>('all');
+  const [themeExpanded, setThemeExpanded] = React.useState(false);
   const {adsEnabled} = useAds();
   const {
     adsRemovalUnlocked,
@@ -93,7 +92,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
               return;
             }
             if (result.status === 'PURCHASED') {
-              Alert.alert('Готово', `«${item.title}» разблокирован.`);
+              Alert.alert('Готово', `Открыт доступ к предмету «${item.title}».`);
             }
           },
         },
@@ -196,35 +195,47 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
         </TouchableOpacity>
 
         <Text style={{marginTop: 24, marginBottom: 4, color: colors.text, fontSize: 18, fontWeight: 'bold'}}>Предметы кастомизации</Text>
-        {customizationCatalog.map(item => {
+        <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8}}>
+          {categories.map(({id, title}) => <AppearanceChoice key={id} title={title} selected={category === id}
+            onPress={() => setCategory(id)}/>)}
+        </View>
+        {customizationCatalog.filter(item => category === 'all' || item.kind === category).map(item => {
           const owned = isCatalogItemOwned(item);
-          const statusText = owned
+          const manageTheme = owned && item.kind === 'theme';
+          const statusText = item.price === 0 ? 'Бесплатно' : owned
             ? effectiveContentAccess ? 'Доступно с DragoNet' : 'Куплено'
             : `${item.price} токенов`;
 
           return (
-            <TouchableOpacity
-              key={item.id}
-              disabled={owned}
-              onPress={() => purchaseItem(item)}
-              style={{
-                marginTop: 10,
-                padding: 13,
-                minHeight: 62,
-                borderRadius: 10,
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: colors.primary,
-                opacity: owned ? 0.7 : 1,
-              }}
-            >
-              <CatalogPreview item={item} owned={owned}/>
-              <View style={{marginLeft: 12, flex: 1}}>
-                <Text style={{fontSize: 16, fontWeight: 'bold', color: colors.text}}>{item.title}</Text>
-                <Text style={{marginTop: 2, color: owned ? colors.accent : colors.textUnderline}}>{statusText}</Text>
-              </View>
-              {!owned && <MaterialIcons name="lock" size={22} color={withOpacity(colors.text, 70)}/>}
-            </TouchableOpacity>
+            <View key={item.id}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{expanded: manageTheme ? themeExpanded : undefined}}
+                disabled={owned && !manageTheme}
+                onPress={manageTheme ? () => setThemeExpanded(value => !value) : () => purchaseItem(item)}
+                style={{
+                  marginTop: 10,
+                  padding: 13,
+                  minHeight: 62,
+                  borderRadius: 10,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: colors.primary,
+                  opacity: owned && !manageTheme ? 0.85 : 1,
+                }}
+              >
+                <CatalogPreview item={item} owned={owned}/>
+                <View style={{marginLeft: 12, flex: 1}}>
+                  <Text style={{fontSize: 16, fontWeight: 'bold', color: colors.text}}>{item.title}</Text>
+                  {item.kind === 'theme' && <Text style={{marginTop: 3, color: colors.text}}>{appearanceSummary}</Text>}
+                  {item.iconName && hasThemedIcon(item.iconName) && <Text style={{color: colors.textUnderline}}>тематич.</Text>}
+                  <Text style={{marginTop: 2, color: owned ? colors.text : colors.textUnderline}}>{statusText}</Text>
+                </View>
+                {!owned && <MaterialIcons name="lock" size={22} color={withOpacity(colors.text, 70)}/>}
+                {manageTheme && <MaterialIcons name={themeExpanded ? 'expand-less' : 'expand-more'} size={22} color={colors.textUnderline}/>}
+              </TouchableOpacity>
+              {manageTheme && themeExpanded && <AppearanceControls/>}
+            </View>
           );
         })}
       </ScrollView>

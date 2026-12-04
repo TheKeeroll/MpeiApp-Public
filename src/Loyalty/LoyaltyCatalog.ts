@@ -2,6 +2,8 @@ import type {AppIconName, QRFrameName} from '../API/BARS';
 
 export type LoyaltyItemId =
   | 'light-theme'
+  | 'icon-cool'
+  | 'icon-bars'
   | 'icon-dragons'
   | 'icon-simple'
   | 'icon-matterial'
@@ -21,12 +23,14 @@ export type LoyaltyCatalogItem = {
   kind: LoyaltyItemKind;
   price: number;
   title: string;
-  iconName?: Exclude<AppIconName, 'cool'>;
+  iconName?: AppIconName;
   frameName?: Exclude<QRFrameName, 'qr-frame'>;
 };
 
 export const LOYALTY_CATALOG: readonly LoyaltyCatalogItem[] = [
-  {id: 'light-theme', kind: 'theme', price: 35, title: 'Светлая тема'},
+  {id: 'light-theme', kind: 'theme', price: 35, title: 'Темы оформления'},
+  {id: 'icon-cool', kind: 'icon', price: 0, title: 'Иконка cool', iconName: 'cool'},
+  {id: 'icon-bars', kind: 'icon', price: 0, title: 'Иконка bars', iconName: 'bars'},
   {id: 'icon-dragons', kind: 'icon', price: 25, title: 'Иконка dragons', iconName: 'dragons'},
   {id: 'icon-simple', kind: 'icon', price: 50, title: 'Иконка simple', iconName: 'simple'},
   {id: 'icon-matterial', kind: 'icon', price: 75, title: 'Иконка matterial', iconName: 'matterial'},

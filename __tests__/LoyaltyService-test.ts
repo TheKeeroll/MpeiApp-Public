@@ -14,6 +14,15 @@ const createStorage = (initial?: Record<string, unknown>) => {
 };
 
 describe('loyalty token economy', () => {
+  it('keeps the existing theme entitlement and never charges for the free Android icons', () => {
+    const service = new LoyaltyService(createStorage({balance: 40, lightThemeUnlocked: true}), () => day);
+
+    expect(service.purchase('light-theme').status).toBe('ALREADY_PURCHASED');
+    expect(service.purchase('icon-cool').status).toBe('ALREADY_PURCHASED');
+    expect(service.purchase('icon-bars').status).toBe('ALREADY_PURCHASED');
+    expect(service.getState()).toMatchObject({balance: 40, lightThemeUnlocked: true});
+  });
+
   it('uses free attempts first, then one token, and honours premium access', () => {
     const service = new LoyaltyService(createStorage({
       balance: 2,

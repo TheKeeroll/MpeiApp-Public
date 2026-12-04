@@ -18,7 +18,6 @@ import {
     ListButton,
     IconSelector,
     ListSeparator,
-    ListSwitch,
     ListText,
     openSupportChat,
     QRFrameSelector,
@@ -39,29 +38,18 @@ import AutomaticQuestionnairesSwitch from '../../Questionnaires/AutomaticQuestio
 import {useDragoNetCardScroll} from '../../Vpn/useDragoNetCardScroll';
 import AdPrivacySettingsButton from '../../Ads/AdPrivacySettingsButton';
 import {PRIVACY_POLICY_URL, TERMS_OF_USE_URL} from '../../Ads/AdPrivacyPreferences';
+import {AppearancePanel} from './AppearanceControls';
+import {availableAppIcons} from './IconAppearance';
 
 const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
-    const {dark} = useTheme()
-    const [isDark, setDark] = useState(dark)
     const [isMonetizationExplanationVisible, setMonetizationExplanationVisible] = useState(false)
     const {canUseIcon, canUseLightTheme, canUseQRFrame, state} = useLoyalty()
-    const allIcons: AppIconName[] = ['cool', 'dragons', 'simple', 'matterial', 'gold', 'crymat', 'crysign']
     const allQRFrames: QRFrameName[] = ['qr-frame', 'empty', 'qr-frame-black', 'qr-frame-green', 'qr-frame-red']
-    const availableIcons = allIcons.filter(canUseIcon)
+    const availableIcons = availableAppIcons.filter(canUseIcon)
     const availableQRFrames = allQRFrames.filter(canUseQRFrame)
     const setPromoParams = React.useCallback((params: {dragoNetScrollRequest: undefined}) => props.navigation.setParams(params), [props.navigation])
     const dragoNetScroll = useDragoNetCardScroll(props.route?.params, setPromoParams)
-
-    React.useEffect(() => {
-        setDark(dark)
-    }, [dark])
-
-    const onThemeChange = (value: boolean) => {
-        if (!value && !canUseLightTheme) return
-        setDark(value)
-        BARSAPI.SetTheme(value ? 'dark' : 'light')
-    }
 
     const onLockedThemePress = () => {
         const item = getLoyaltyCatalogItem('light-theme')
@@ -103,9 +91,7 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     <AutomaticQuestionnairesSwitch/>
                     <AdPrivacySettingsButton/>
                     <ListSeparator title={'Оформление'}/>
-                    <ListSwitch icon={
-                        <McIcon name={'theme-light-dark'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
-                    } title={'Тема'} value={isDark} disabled={!canUseLightTheme} locked={!canUseLightTheme} onLockedPress={onLockedThemePress} onPress={onThemeChange}/>
+                    <AppearancePanel unlocked={canUseLightTheme} onLockedPress={onLockedThemePress}/>
                     <IconSelector items={[]} availableIcons={availableIcons} onLockedIconPress={onLockedIconPress}
                         icon={
                             <IonIcon name={'image'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>

@@ -1,13 +1,14 @@
 import * as React from 'react';
-import {  DeviceEventEmitter } from "react-native";
+import {DeviceEventEmitter, Platform, StatusBar} from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import {NavigationContainer} from "@react-navigation/native";
+import {DarkTheme as NavigationDark, DefaultTheme as NavigationLight, NavigationContainer} from "@react-navigation/native";
 import BARSAPI from "./src/Common/Globals";
 import Navigator from "./src/Screens/Navigator";
 import {useState} from "react";
 import { LoginState } from "./src/API/BARS";
 import {GestureHandlerRootView} from "react-native-gesture-handler";
-import { CustomTheme, THEME_DARK, THEME_LIGHT } from "./src/Themes/Themes";
+import type { CustomTheme } from "./src/Themes/Themes";
+import {AppearanceProvider, useAppAppearance} from './src/Themes/Appearance';
 import { Provider as PaperProvider, useTheme } from "react-native-paper";
 import LoadingScreen from "./src/Screens/LoadingScreen/LoadingScreen";
 import {Provider as ReduxProvider, useSelector} from 'react-redux'
@@ -71,32 +72,34 @@ const App: React.FC = () =>{
 
 
 
-const AppEntry: React.FC = () => {
-    const [theme, setTheme] = useState(BARSAPI.Theme)
-    React.useEffect(() => {
-      const subscription = DeviceEventEmitter.addListener('SET_THEME', (themeName: string)=>{
-        setTheme(themeName == 'dark' ? THEME_DARK : THEME_LIGHT)
-        console.log("Current theme: " + themeName)
-      })
+const ThemedApp: React.FC = () => {
+    const {theme} = useAppAppearance();
+    const navigationTheme = React.useMemo(() => {
+        const base = theme.dark ? NavigationDark : NavigationLight;
+        const {background, backdrop, text, textUnderline, notification} = theme.colors;
+        return {...base, colors: {...base.colors, primary: textUnderline, background, card: backdrop, text, notification}};
+    }, [theme]);
+    return <NavigationContainer theme={navigationTheme}>
+        {Platform.OS === 'android' && <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'}/>}
+        <PaperProvider theme={theme}>
+            <AdsProvider>
+                <App/>
+                <TokenBalanceBadge/>
+            </AdsProvider>
+        </PaperProvider>
+    </NavigationContainer>;
+};
 
-      return () => subscription.remove()
-    }, [])
+const AppEntry: React.FC = () => {
     return (
         <SafeAreaProvider>
-            <NavigationContainer>
-                <ReduxProvider store={Store}>
-                    <PaperProvider theme={theme}>
-                        <GestureHandlerRootView style={{flex:1}}>
-                            <LoyaltyProvider>
-                                <AdsProvider>
-                                    <App/>
-                                    <TokenBalanceBadge/>
-                                </AdsProvider>
-                            </LoyaltyProvider>
-                        </GestureHandlerRootView>
-                    </PaperProvider>
-                </ReduxProvider>
-            </NavigationContainer>
+            <ReduxProvider store={Store}>
+                <GestureHandlerRootView style={{flex:1}}>
+                    <LoyaltyProvider>
+                        <AppearanceProvider><ThemedApp/></AppearanceProvider>
+                    </LoyaltyProvider>
+                </GestureHandlerRootView>
+            </ReduxProvider>
         </SafeAreaProvider>
     );
 }

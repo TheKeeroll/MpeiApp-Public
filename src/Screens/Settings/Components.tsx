@@ -1,4 +1,5 @@
 import React, {Fragment, JSX, useEffect, useState} from "react";
+import {availableAppIcons, hasThemedIcon, iconPreviews} from './IconAppearance';
 import {Avatar, Switch, useTheme} from "react-native-paper";
 import {
   Alert,
@@ -205,16 +206,13 @@ export const IconSelector: React.FC<{
         const isLocked = iconName !== 'cool'
             && typeof props.availableIcons !== 'undefined'
             && !props.availableIcons.includes(iconName)
-        const source = iconName === 'dragons' ? require(`../../../assets/images/dragons.webp`)
-            : iconName === 'simple' ? require(`../../../assets/images/simple.webp`)
-              : iconName === 'matterial' ? require(`../../../assets/images/matterial.webp`)
-                : iconName === 'gold' ? require(`../../../assets/images/gold.webp`)
-                  : iconName === 'crymat' ? require(`../../../assets/images/crymat.webp`)
-                    : iconName === 'crysign' ? require(`../../../assets/images/crysign.webp`)
-                      : require(`../../../assets/images/cool.webp`)
+        const themed = hasThemedIcon(iconName)
 
         return (
             <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Иконка ${iconName}${themed ? ', тематическая' : ''}`}
+                accessibilityState={{selected: icon === iconName}}
                 onPress={() => {
                     if (isLocked) {
                         props.onLockedIconPress?.(iconName as Exclude<AppIconName, 'cool'>)
@@ -222,9 +220,10 @@ export const IconSelector: React.FC<{
                     }
                     requestIconChange(iconName)
                 }}
-                style={{height: '100%', width: 80, marginHorizontal: 10, aspectRatio: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 50}}
+                style={{width: 80, marginHorizontal: 10, alignItems: 'center', justifyContent: 'center'}}
             >
-                <Avatar.Image source={source} style={{borderRadius: 50, opacity: isLocked ? 0.45 : 1}} size={80}/>
+                <Avatar.Image source={iconPreviews[iconName]} style={{borderRadius: 50, opacity: isLocked ? 0.45 : 1}} size={70}/>
+                {themed && <Text style={{color: colors.textUnderline, fontSize: 12, marginTop: 4}}>тематич.</Text>}
                 {isLocked && (
                     <View style={{position: 'absolute', right: -3, top: -3, padding: 4, borderRadius: 14, backgroundColor: colors.backdrop}}>
                         <MtIcons name="lock" size={20} color={colors.warning}/>
@@ -246,7 +245,7 @@ export const IconSelector: React.FC<{
                 <Text style={{marginLeft: 6, marginRight: 6, color: disabled ? withOpacity(colors.text, 30) : colors.text, fontSize: 16}}>{props.title}</Text>
             </View>
             <View pointerEvents={'none'} style={{width: 56, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center'}}>
-                <Avatar.Image source={icon == 'dragons' ? require(`../../../assets/images/dragons.webp`) : ( icon == 'simple' ? require(`../../../assets/images/simple.webp`) : ( icon == 'matterial' ? require(`../../../assets/images/matterial.webp`) : ( icon == 'gold' ? require(`../../../assets/images/gold.webp`) : ( icon == 'crymat' ? require(`../../../assets/images/crymat.webp`) : ( icon == 'crysign' ? require(`../../../assets/images/crysign.webp`) : require(`../../../assets/images/cool.webp`))))))} style={{borderRadius: 4 }} size={40}/>
+                <Avatar.Image source={iconPreviews[icon as AppIconName] ?? iconPreviews.cool} style={{borderRadius: 4 }} size={40}/>
             </View>
         </TouchableOpacity>
     )
@@ -254,19 +253,13 @@ export const IconSelector: React.FC<{
         <TouchableOpacity disabled={disabled} onPress={()=>{
             LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
             setExpanded(p=>!p)
-        }} style={{ alignItems: 'center', flexDirection: 'row', width: '100%', height: 96, marginTop: 10, borderRadius: 5, backgroundColor: colors.primary, opacity: disabled ? .3 : 1}}>
+        }} style={{ alignItems: 'center', flexDirection: 'row', width: '100%', minHeight: 100, marginTop: 10, borderRadius: 5, backgroundColor: colors.primary, opacity: disabled ? .3 : 1}}>
             <ScrollView
                 horizontal
-                style={{flex: 1, height: '100%'}}
-                contentContainerStyle={{flexGrow: 1, justifyContent: 'center', alignItems: 'center'}}
+                style={{flex: 1}}
+                contentContainerStyle={{flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 8}}
             >
-                <IconOption iconName="cool"/>
-                <IconOption iconName="dragons"/>
-                <IconOption iconName="simple"/>
-                <IconOption iconName="matterial"/>
-                <IconOption iconName="gold"/>
-                <IconOption iconName="crymat"/>
-                <IconOption iconName="crysign"/>
+                {availableAppIcons.map(iconName => <IconOption key={iconName} iconName={iconName}/>)}
             </ScrollView>
         </TouchableOpacity>
     )
