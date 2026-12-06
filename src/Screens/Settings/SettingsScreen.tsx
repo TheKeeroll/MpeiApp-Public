@@ -25,18 +25,20 @@ import {
 import {withOpacity, CustomTheme} from "../../Themes/Themes"
 import BARSAPI from "../../Common/Globals"
 import {APP_CONFIG} from "../../Common/Config"
-import type {AppIconName, QRFrameName} from "../../API/BARS";
+import type {QRFrameName} from "../../API/BARS";
 import {
     getIconLoyaltyCatalogItem,
     getLoyaltyCatalogItem,
     getQRFrameLoyaltyCatalogItem,
+    type LoyaltyCatalogItem,
 } from "../../Loyalty/LoyaltyCatalog";
-import {showInsufficientTokensAlert} from "../../Loyalty/LoyaltyAlerts";
+import {showCatalogPurchaseAlert} from "../../Loyalty/LoyaltyAlerts";
 import {useLoyalty} from "../../Loyalty/LoyaltyProvider";
 import DragoNetPromoCard from './DragoNetPromoCard';
 import AutomaticQuestionnairesSwitch from '../../Questionnaires/AutomaticQuestionnairesSwitch';
 import {useDragoNetCardScroll} from '../../Vpn/useDragoNetCardScroll';
 import AdPrivacySettingsButton from '../../Ads/AdPrivacySettingsButton';
+import {useAds} from '../../Ads/AdsProvider';
 import {PRIVACY_POLICY_URL, TERMS_OF_USE_URL} from '../../Ads/AdPrivacyPreferences';
 import {AppearancePanel} from './AppearanceControls';
 import {availableAppIcons} from './IconAppearance';
@@ -45,7 +47,8 @@ import {useStoreReviewRequest} from '../../Reviews/StoreReview';
 const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
     const [isMonetizationExplanationVisible, setMonetizationExplanationVisible] = useState(false)
-    const {canUseIcon, canUseLightTheme, canUseQRFrame, state} = useLoyalty()
+    const {canUseIcon, canUseLightTheme, canUseQRFrame, purchase} = useLoyalty()
+    const {adsEnabled} = useAds();
     const {available: reviewAvailable, requestReview} = useStoreReviewRequest();
     const allQRFrames: QRFrameName[] = ['qr-frame', 'empty', 'qr-frame-black', 'qr-frame-green', 'qr-frame-red']
     const availableIcons = availableAppIcons.filter(canUseIcon)
@@ -53,35 +56,10 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
     const setPromoParams = React.useCallback((params: {dragoNetScrollRequest: undefined}) => props.navigation.setParams(params), [props.navigation])
     const dragoNetScroll = useDragoNetCardScroll(props.route?.params, setPromoParams)
 
-    const onLockedThemePress = () => {
-        const item = getLoyaltyCatalogItem('light-theme')
-        if (state.balance < item.price) {
-            showInsufficientTokensAlert(item.title, item.price)
-            return
-        }
-
-        Alert.alert('Тема заблокирована', `Откройте «${item.title}» за ${item.price} токенов на экране «Лояльность».`)
-    }
-
-    const onLockedIconPress = (iconName: Exclude<AppIconName, 'cool'>) => {
-        const item = getIconLoyaltyCatalogItem(iconName)
-        if (state.balance < item.price) {
-            showInsufficientTokensAlert(item.title, item.price)
-            return
-        }
-
-        Alert.alert('Иконка заблокирована', `Откройте «${item.title}» за ${item.price} токенов на экране «Лояльность».`)
-    }
-
-    const onLockedQRFramePress = (frameName: Exclude<QRFrameName, 'qr-frame'>) => {
-        const item = getQRFrameLoyaltyCatalogItem(frameName)
-        if (state.balance < item.price) {
-            showInsufficientTokensAlert(item.title, item.price)
-            return
-        }
-
-        Alert.alert('Рамка заблокирована', `Откройте «${item.title}» за ${item.price} токенов на экране «Лояльность».`)
-    }
+    const openCustomization = (item: LoyaltyCatalogItem) => showCatalogPurchaseAlert(item, purchase, {
+        adsEnabled,
+        onRewarded: () => props.navigation.navigate('loyalty', {scrollToRewarded: true}),
+    });
     return (
       // <SafeAreaView edges={['left', 'right', 'bottom']} style={{flex:1, justifyContent: 'flex-start', backgroundColor: colors.backdrop}}>
       <Fragment>
@@ -93,13 +71,15 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     <AutomaticQuestionnairesSwitch/>
                     <AdPrivacySettingsButton/>
                     <ListSeparator title={'Оформление'}/>
-                    <AppearancePanel unlocked={canUseLightTheme} onLockedPress={onLockedThemePress}/>
-                    <IconSelector items={[]} availableIcons={availableIcons} onLockedIconPress={onLockedIconPress}
+                    <AppearancePanel unlocked={canUseLightTheme} onLockedPress={() => openCustomization(getLoyaltyCatalogItem('light-theme'))}/>
+                    <IconSelector items={[]} availableIcons={availableIcons}
+                        onLockedIconPress={icon => openCustomization(getIconLoyaltyCatalogItem(icon))}
                         icon={
                             <IonIcon name={'image'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
                         } title={'Иконка'}
                     />
-                    <QRFrameSelector items={[]} availableFrames={availableQRFrames} onLockedFramePress={onLockedQRFramePress}
+                    <QRFrameSelector items={[]} availableFrames={availableQRFrames}
+                        onLockedFramePress={frame => openCustomization(getQRFrameLoyaltyCatalogItem(frame))}
                         frame={
                             <IonIcon name={'scan'} adjustsFontSizeToFit size={25} style={{alignSelf: 'center', color: withOpacity(colors.text, 80)}}/>
                         } title={'QR-Сканер'}

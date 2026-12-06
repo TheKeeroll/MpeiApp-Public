@@ -1,13 +1,14 @@
 import React from 'react';
-import {Alert, Image, type ImageSourcePropType, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
+import {Image, type ImageSourcePropType, type LayoutChangeEvent, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
 import {useTheme} from 'react-native-paper';
 import MaterialIcons from "@react-native-vector-icons/material-icons/static";
 import {NavigationHeader} from '../CommonComponents/DrawerHeader';
 import {useAds} from '../../Ads/AdsProvider';
 import {useRewardedAd} from '../../Ads/useRewardedAd';
 import {getLoyaltyCatalogItem, LOYALTY_CATALOG, type LoyaltyCatalogItem} from '../../Loyalty/LoyaltyCatalog';
-import {showInsufficientTokensAlert} from '../../Loyalty/LoyaltyAlerts';
+import {showCatalogPurchaseAlert} from '../../Loyalty/LoyaltyAlerts';
 import {useLoyalty} from '../../Loyalty/LoyaltyProvider';
+import {DAILY_REWARDED_REWARDS} from '../../Loyalty/LoyaltyService';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import type {QRFrameName} from '../../API/BARS';
 import {AppearanceChoice, AppearanceControls, appearanceSummary} from './AppearanceControls';
@@ -35,7 +36,7 @@ const CatalogPreview: React.FC<{item: LoyaltyCatalogItem, owned: boolean}> = ({i
 };
 
 const customizationCatalog = LOYALTY_CATALOG.filter(item => item.kind !== 'ads-removal'
-  && (Platform.OS === 'android' || (item.iconName !== 'bars' && item.iconName !== 'cool')));
+  && (Platform.OS === 'android' || item.iconName !== 'cool'));
 const categories = [
   {id: 'all', title: 'Все'}, {id: 'theme', title: 'Темы'}, {id: 'icon', title: 'Иконки'}, {id: 'qr-frame', title: 'QR-рамки'},
 ] as const;
@@ -43,8 +44,11 @@ const adsRemovalItem = getLoyaltyCatalogItem('ads-removal');
 
 const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
   const {colors} = useTheme<CustomTheme>();
+  const {navigation} = props;
   const [category, setCategory] = React.useState<typeof categories[number]['id']>('all');
   const [themeExpanded, setThemeExpanded] = React.useState(false);
+  const scrollRef = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [rewardedY, setRewardedY] = React.useState<number>();
   const {adsEnabled} = useAds();
   const {
     adsRemovalUnlocked,
@@ -55,49 +59,36 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
     purchase,
     state,
   } = useLoyalty();
-  const rewardedLeft = Math.max(0, 5 - state.rewardedViewsToday);
+  const dailyRewardedLimit = DAILY_REWARDED_REWARDS.length;
+  const rewardedLeft = Math.max(0, dailyRewardedLimit - state.rewardedViewsToday);
   const rewarded = useRewardedAd(rewardedLeft, grantRewardedReward);
+  const nextReward = DAILY_REWARDED_REWARDS[state.rewardedViewsToday];
+  const nextRewardText = nextReward && (nextReward.min === nextReward.max
+    ? `${nextReward.min} токенов` : `${nextReward.min}–${nextReward.max} токенов`);
   const adsRemovalOwned = isCatalogItemOwned(adsRemovalItem);
   const adsRemovalStatusText = adsRemovalOwned
     ? effectiveContentAccess ? 'Временно отключено с DragoNet' : 'Отключено навсегда'
     : `${adsRemovalItem.price} токенов`;
-  const nextRewardText = state.rewardedViewsToday === 0
-    ? '10 токенов'
-    : state.rewardedViewsToday === 1
-      ? '6 токенов'
-      : state.rewardedViewsToday < 5
-        ? '2–5 токенов'
-        : undefined;
+  const rewardedRequested = props.route?.params?.scrollToRewarded === true;
+  const scrollToRewarded = React.useCallback(() => {
+    scrollRef.current?.scrollTo({y: Math.max(0, (rewardedY ?? 0) - 12), animated: true});
+  }, [rewardedY]);
+
+  React.useEffect(() => {
+    if (!rewardedRequested || rewardedY === undefined || !scrollRef.current) return;
+    scrollToRewarded();
+    navigation.setParams({scrollToRewarded: undefined});
+  }, [navigation, rewardedRequested, rewardedY, scrollToRewarded]);
+
+  const onRewardedLayout = (event: LayoutChangeEvent) => {
+    setRewardedY(event.nativeEvent.layout.y);
+    rewarded.refresh();
+  };
 
   const purchaseItem = (item: LoyaltyCatalogItem) => {
-    if (isCatalogItemOwned(item)) {
-      return;
+    if (!isCatalogItemOwned(item)) {
+      showCatalogPurchaseAlert(item, purchase, {adsEnabled, onRewarded: scrollToRewarded});
     }
-    if (state.balance < item.price) {
-      showInsufficientTokensAlert(item.title, item.price);
-      return;
-    }
-
-    Alert.alert(
-      'Подтвердите покупку',
-      `Открыть «${item.title}» за ${item.price} токенов?`,
-      [
-        {text: 'Отмена', style: 'cancel'},
-        {
-          text: 'Купить',
-          onPress: () => {
-            const result = purchase(item.id);
-            if (result.status === 'INSUFFICIENT_BALANCE') {
-              showInsufficientTokensAlert(item.title, item.price);
-              return;
-            }
-            if (result.status === 'PURCHASED') {
-              Alert.alert('Готово', `Открыт доступ к предмету «${item.title}».`);
-            }
-          },
-        },
-      ],
-    );
   };
 
   const rewardedButtonTitle = !adsEnabled
@@ -116,7 +107,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
     <View style={{flex: 1, backgroundColor: colors.background}}>
       <NavigationHeader backable {...props} title="Лояльность"/>
       <View ref={rewarded.viewportRef} collapsable={false} onLayout={rewarded.refresh} style={{flex: 1}}>
-      <ScrollView {...rewarded.scrollProps} contentContainerStyle={{width: '90%', alignSelf: 'center', paddingBottom: 28}}>
+      <ScrollView ref={scrollRef} {...rewarded.scrollProps} contentContainerStyle={{width: '90%', alignSelf: 'center', paddingBottom: 28}}>
         <View style={{marginTop: 18, padding: 16, borderRadius: 12, backgroundColor: colors.primary}}>
           <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'center'}}>
             <MaterialIcons name="loyalty" size={28} color={colors.textUnderline}/>
@@ -129,13 +120,13 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
         </View>
 
         {adsEnabled ? (
-          <View ref={rewarded.slotRef} collapsable={false} onLayout={rewarded.refresh}
+          <View ref={rewarded.slotRef} collapsable={false} onLayout={onRewardedLayout}
             style={{marginTop: 16, borderRadius: 12, backgroundColor: colors.surface}}>
             <TouchableOpacity disabled={rewarded.disabled} onPress={() => void rewarded.show()} activeOpacity={.85}
               accessibilityRole="button" accessibilityLabel="Посмотреть рекламу за токены" style={{padding: 14}}>
               <Text style={{fontSize: 18, fontWeight: 'bold', color: colors.text}}>Награда за рекламу</Text>
               <Text style={{marginTop: 4, color: withOpacity(colors.text, 80)}}>
-                Просмотров сегодня: {state.rewardedViewsToday}/5 · осталось {rewardedLeft}{nextRewardText ? ` · следующая награда ${nextRewardText}` : ''}
+                Просмотров сегодня: {state.rewardedViewsToday}/{dailyRewardedLimit} · осталось {rewardedLeft}{nextRewardText ? ` · следующая награда ${nextRewardText}` : ''}
               </Text>
               <TouchableOpacity
                 disabled={rewarded.disabled}
@@ -155,7 +146,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={{marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: colors.surface}}>
+          <View onLayout={onRewardedLayout} style={{marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: colors.surface}}>
             <Text style={{fontSize: 18, fontWeight: 'bold', color: colors.text}}>Реклама отключена</Text>
             <Text style={{marginTop: 4, color: withOpacity(colors.text, 80)}}>
               {effectiveContentAccess
