@@ -29,3 +29,27 @@ jest.mock('@react-native-clipboard/clipboard', () => ({
     setString: jest.fn(),
   },
 }));
+
+jest.mock('react-native-reanimated', () => {
+  const React = require('react');
+  const {Image, View} = require('react-native');
+  return {
+    __esModule: true,
+    default: {Image, View},
+    measure: () => null,
+    useAnimatedRef: () => React.useMemo(() => {
+      const ref = node => { ref.current = node; };
+      ref.current = null;
+      return ref;
+    }, []),
+    useAnimatedStyle: style => style(),
+    useFrameCallback: () => React.useMemo(() => ({setActive: jest.fn()}), []),
+    useSharedValue: initial => {
+      const value = React.useRef(initial);
+      return React.useMemo(() => ({
+        get: () => value.current,
+        set: next => { value.current = next; },
+      }), []);
+    },
+  };
+});

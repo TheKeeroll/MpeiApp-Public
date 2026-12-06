@@ -24,6 +24,7 @@ import MailCompose, {type MailReply} from './MailCompose';
 import MailInbox, {PrometheusActions, type CredentialField} from './MailInbox';
 import MailPdfPage from './MailPdfPage';
 import {accentForeground, fileIcon, MailButton, MailCounter, MailIcon, mailInputTheme} from './MailControls';
+import {SeasonalExclusion} from '../../Seasonal/SeasonalExclusion';
 
 type OpenAttachment = {name: string; content: MailPreview; page: number};
 type OpenMessage = {row: MailSummary; detail: MailMessage; prometheus?: MailRowDetails['prometheus']};
@@ -50,7 +51,7 @@ function MailEntry({navigation, focused, error, openWebMail}: {
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={[styles.card, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 18)}]}>
+      <SeasonalExclusion style={[styles.card, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 18)}]}>
         <View style={styles.entryHeading}>
           <View style={[styles.entryIcon, {backgroundColor: withOpacity(colors.textUnderline, 15)}]}>
             <MailIcon name="email-outline" size={30} color={colors.textUnderline}/>
@@ -87,7 +88,7 @@ function MailEntry({navigation, focused, error, openWebMail}: {
         </>}
         {session.busy && !expanded && <ActivityIndicator accessibilityLabel="Загрузка почты" color={colors.textUnderline}/>}
         {!!error && <Text accessibilityRole="alert" style={{color: colors.text}}>{error}</Text>}
-      </View>
+      </SeasonalExclusion>
       {!legacy && <MailButton label="Открыть веб-почту" icon="open-in-new" quiet onPress={() => openWebMail()}/>}
       {focused && <InlineBannerAd placement={legacy ? YANDEX_INLINE_AD_PLACEMENTS.mailLegacy : YANDEX_INLINE_AD_PLACEMENTS.mailEntry}/>}
     </ScrollView>

@@ -13,6 +13,7 @@ import {
 } from './LoyaltyCatalog';
 import {
   DAILY_FREE_ATTEMPT_LIMITS,
+  isLoyaltyItemOwned,
   loyaltyService,
   type FeatureUsageResult,
   type LoyaltyFeature,
@@ -189,28 +190,8 @@ export const LoyaltyProvider: React.FC<React.PropsWithChildren> = ({children}) =
     restoreBaseIcon();
   }, [canUseIcon, effectiveContentAccess]);
 
-  const isCatalogItemOwned = React.useCallback((item: LoyaltyCatalogItem): boolean => {
-    if (effectiveContentAccess) {
-      return true;
-    }
-
-    switch (item.kind) {
-      case 'theme':
-        return state.lightThemeUnlocked;
-      case 'icon':
-        return item.price === 0 || (!!item.iconName && item.iconName !== 'cool' && state.unlockedIconIds.includes(item.iconName));
-      case 'qr-frame':
-        return item.frameName ? state.unlockedQRFrameIds.includes(item.frameName) : false;
-      case 'ads-removal':
-        return state.adsRemovalUnlocked;
-    }
-  }, [
-    effectiveContentAccess,
-    state.adsRemovalUnlocked,
-    state.lightThemeUnlocked,
-    state.unlockedIconIds,
-    state.unlockedQRFrameIds,
-  ]);
+  const isCatalogItemOwned = React.useCallback((item: LoyaltyCatalogItem): boolean =>
+    effectiveContentAccess || isLoyaltyItemOwned(state, item), [effectiveContentAccess, state]);
 
   const getFeatureStatus = React.useCallback((feature: LoyaltyFeature): LoyaltyFeatureStatus => {
     const dailyLimit = DAILY_FREE_ATTEMPT_LIMITS[feature];

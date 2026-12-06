@@ -3,6 +3,7 @@ import {LayoutChangeEvent, StyleProp, View, ViewStyle} from 'react-native';
 import {BannerAdSize, BannerView, type AdRequestParams} from 'yandex-mobile-ads';
 import {useAds} from './AdsProvider';
 import type {YandexInlineAdPlacement} from './AdPlacements';
+import {SeasonalExclusion} from '../Seasonal/SeasonalExclusion';
 
 export type InlineBannerAttempt = {started: boolean; failed: boolean};
 type InlineBannerAdProps = {
@@ -82,7 +83,8 @@ const InlineBannerSession: React.FC<InlineBannerAdProps> = ({
       {width: '100%', alignSelf: 'stretch', alignItems: 'center', marginTop: isLoaded ? 12 : 0}, style,
     ]}>
       {session && canMount ? (
-        <View style={{width: session.size.width * scale, height: session.size.height * scale, overflow: 'hidden'}}>
+        <SeasonalExclusion excludeParticles={isLoaded}
+          style={{width: session.size.width * scale, height: session.size.height * scale, overflow: 'hidden'}}>
           <StartedBanner
             onStarted={markStarted}
             size={session.size}
@@ -107,7 +109,7 @@ const InlineBannerSession: React.FC<InlineBannerAdProps> = ({
               ],
             }}
           />
-        </View>
+        </SeasonalExclusion>
       ) : null}
     </View>
   );

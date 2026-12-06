@@ -4,6 +4,7 @@ import {Alert, Linking, Modal, NativeModules, Platform, ScrollView, Text, Toucha
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 
 const mockRequestDemo = jest.fn();
+jest.mock('@react-navigation/native', () => ({NavigationRouteContext: require('react').createContext(undefined)}));
 jest.mock('../src/Vpn/DragoNetPromoVisuals', () => ({DRAGONET_PROMO_ART: 1, DragoNetSlogan: () => null, PromoAppIconsMarquee: () => null}));
 jest.mock('react-native-safe-area-context', () => {
   const React = require('react');

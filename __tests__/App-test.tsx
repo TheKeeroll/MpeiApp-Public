@@ -47,7 +47,9 @@ jest.mock('../src/Widgets/useAndroidScheduleWidgetSync', () => ({useAndroidSched
 const App = require('../App').default;
 
 test('renders the application shell with mocked native SDK integrations', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<App />);
+    renderer = ReactTestRenderer.create(<App />);
   });
+  await ReactTestRenderer.act(() => renderer?.unmount());
 });

@@ -1,4 +1,5 @@
 import type {AppIconName, QRFrameName} from '../API/BARS';
+import {SEASONAL_EFFECTS, type SeasonalEffectId} from '../Seasonal/SeasonalEffectsCatalog';
 
 export type LoyaltyItemId =
   | 'light-theme'
@@ -14,9 +15,10 @@ export type LoyaltyItemId =
   | 'qr-frame-black'
   | 'qr-frame-green'
   | 'qr-frame-red'
+  | `seasonal-${SeasonalEffectId}`
   | 'ads-removal';
 
-export type LoyaltyItemKind = 'theme' | 'icon' | 'qr-frame' | 'ads-removal';
+export type LoyaltyItemKind = 'theme' | 'icon' | 'qr-frame' | 'seasonal-effect' | 'ads-removal';
 
 export type LoyaltyCatalogItem = {
   id: LoyaltyItemId;
@@ -25,6 +27,7 @@ export type LoyaltyCatalogItem = {
   title: string;
   iconName?: AppIconName;
   frameName?: Exclude<QRFrameName, 'qr-frame'>;
+  seasonalEffectId?: SeasonalEffectId;
 };
 
 export const LOYALTY_CATALOG: readonly LoyaltyCatalogItem[] = [
@@ -41,6 +44,9 @@ export const LOYALTY_CATALOG: readonly LoyaltyCatalogItem[] = [
   {id: 'qr-frame-black', kind: 'qr-frame', price: 50, title: 'Чёрная QR-рамка', frameName: 'qr-frame-black'},
   {id: 'qr-frame-green', kind: 'qr-frame', price: 50, title: 'Зелёная QR-рамка', frameName: 'qr-frame-green'},
   {id: 'qr-frame-red', kind: 'qr-frame', price: 50, title: 'Красная QR-рамка', frameName: 'qr-frame-red'},
+  ...SEASONAL_EFFECTS.map(({id, kind, title}): LoyaltyCatalogItem => ({
+    id: `seasonal-${id}`, kind: 'seasonal-effect', price: kind === 'holiday' ? 25 : 0, title, seasonalEffectId: id,
+  })),
   {id: 'ads-removal', kind: 'ads-removal', price: 450, title: 'Отключение рекламы навсегда'},
 ];
 
@@ -52,6 +58,9 @@ export const getLoyaltyCatalogItem = (itemId: LoyaltyItemId): LoyaltyCatalogItem
 
   return item;
 };
+
+export const getSeasonalLoyaltyCatalogItem = (id: SeasonalEffectId): LoyaltyCatalogItem =>
+  getLoyaltyCatalogItem(`seasonal-${id}`);
 
 export const getIconLoyaltyCatalogItem = (
   iconName: Exclude<AppIconName, 'cool'>,
