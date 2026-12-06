@@ -166,11 +166,10 @@ describe('seasonal preferences', () => {
     jest.useRealTimers();
   });
 
-  it('switches at Moscow midnight and restores a later manual choice on relaunch', async () => {
+  it('starts in automatic mode, switches at Moscow midnight and restores a manual choice on relaunch', async () => {
     mockOwned.add('seasonal-new-year');
     await render();
-    expect(control.selected).toBeUndefined();
-    await ReactTestRenderer.act(() => control.setAutomatic(true));
+    expect(control.preferences.automatic).toBe(true);
     expect(control.selected).toBe('winter');
     await ReactTestRenderer.act(async () => { await jest.advanceTimersByTimeAsync(1_100); });
     expect(control.selected).toBe('new-year');
@@ -181,6 +180,23 @@ describe('seasonal preferences', () => {
     await render();
     expect(control.selected).toBe('spring');
     expect(control.preferences.automatic).toBe(false);
+  });
+
+  it.each([
+    {saved: {automatic: false, choice: 'off'}, expected: undefined},
+    {saved: {choice: 'spring'}, expected: 'spring'},
+  ])('keeps the saved choice $saved.choice when opening an existing installation', async ({saved, expected}) => {
+    mockStorage.set('appearance.seasonalEffects', JSON.stringify(saved));
+    await render();
+    expect(control.preferences.automatic).toBe(false);
+    expect(control.selected).toBe(expected);
+  });
+
+  it('starts with effects disabled below the memory threshold', async () => {
+    NativeModules.MpeiDeviceMemory = {totalMemory: 3_900_000_000};
+    await render();
+    expect(control.preferences.automatic).toBe(false);
+    expect(control.selected).toBeUndefined();
   });
 
   it('keeps preferences while the device is below the memory threshold', async () => {
