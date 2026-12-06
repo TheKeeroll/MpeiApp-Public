@@ -1,5 +1,6 @@
 import React from 'react';
-import {AppState, NativeModules, Platform} from 'react-native';
+import {Alert, AppState, Linking, NativeModules, Platform} from 'react-native';
+import {APP_STORE_PAGES} from '../Common/Constants';
 import BARSAPI from '../Common/Globals';
 import StoreReviewModal from './StoreReviewModal';
 
@@ -16,10 +17,11 @@ type ReviewState = {
 };
 type PromptState = 'visible' | 'closing' | 'review' | null;
 
-type ReviewBridge = {
-  prepareReview?: () => Promise<boolean>;
+type PlayReviewBridge = {
+  prepareReview: () => Promise<boolean>;
   requestReview: () => Promise<boolean>;
 };
+type ReviewSource = 'settings' | 'invitation';
 
 const initialState: ReviewState = {enabled: true, sessions: 0};
 
@@ -48,12 +50,14 @@ const ReviewContext = React.createContext({
   available: false,
   ready: false,
   show: () => {},
-  requestReview: async () => {},
+  requestReview: async (_source?: ReviewSource) => {},
 });
 
 export function StoreReviewProvider({blocked, children}: React.PropsWithChildren<{blocked: boolean}>) {
-  const bridge = NativeModules.MpeiStoreReview as ReviewBridge | undefined;
-  const available = typeof bridge?.requestReview === 'function';
+  const platform = Platform.OS;
+  const available = platform === 'android' || platform === 'ios';
+  const playReview = platform === 'android' && Number(Platform.Version) >= 21
+    ? NativeModules.MpeiStoreReview as PlayReviewBridge | undefined : undefined;
   const [state, setState] = React.useState(readState);
   const current = React.useRef(state);
   const [foreground, setForeground] = React.useState(false);
@@ -122,25 +126,42 @@ export function StoreReviewProvider({blocked, children}: React.PropsWithChildren
     movePrompt('visible');
   }, [available, movePrompt]);
 
-  const requestReview = React.useCallback(async () => {
-    if (!bridge || requesting.current || !foregroundRef.current) return;
+  const requestReview = React.useCallback(async (source: ReviewSource = 'settings') => {
+    if (!available || requesting.current || !foregroundRef.current) return;
     requesting.current = true;
     try {
-      const preparation = bridge.prepareReview?.();
-      const attempt = preparation ?? bridge.requestReview();
-      // The store does not report whether a rating was submitted.
+      // Play cannot tell whether its card appeared. The explicit Settings action opens the store directly.
+      if (source === 'invitation' && playReview) {
+        try {
+          if (await playReview.prepareReview() && foregroundRef.current) {
+            const review = playReview.requestReview();
+            save({enabled: false});
+            if (await review) return;
+          }
+        } catch { /* Continue with the store page when Play In-App Review fails. */ }
+      }
+
+      if (!foregroundRef.current) return;
+      if (platform === 'ios') {
+        await Linking.openURL(`${APP_STORE_PAGES.ios.url}?action=write-review`);
+      } else {
+        const {url} = APP_STORE_PAGES.android;
+        const marketUrl = url.replace('https://play.google.com/store/apps/details', 'market://details');
+        await Linking.openURL(marketUrl).catch(() => Linking.openURL(url));
+      }
       save({enabled: false});
-      const prepared = await attempt;
-      if (preparation && prepared && foregroundRef.current) await bridge.requestReview();
-    } catch { /* A missing or unavailable store is normal on some devices. */ }
-    finally { requesting.current = false; }
-  }, [bridge, save]);
+    } catch {
+      if (foregroundRef.current) Alert.alert('Не удалось открыть магазин', 'Попробуйте ещё раз.');
+    } finally {
+      requesting.current = false;
+    }
+  }, [available, platform, playReview, save]);
 
   const handleDismiss = React.useCallback(() => {
     const action = promptRef.current;
     if (action !== 'closing' && action !== 'review') return;
     movePrompt(null);
-    if (action === 'review') void requestReview();
+    if (action === 'review') void requestReview('invitation');
   }, [movePrompt, requestReview]);
 
   React.useEffect(() => {
