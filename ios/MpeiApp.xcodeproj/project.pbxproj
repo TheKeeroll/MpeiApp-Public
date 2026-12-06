@@ -12,6 +12,8 @@
 		1469CF4D28AEB3F100848D43 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 1469CF4C28AEB3F000848D43 /* GoogleService-Info.plist */; };
 		14B87967280B0B6A000B420C /* cool@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 14B87965280B0B6A000B420C /* cool@2x.png */; };
 		14B87968280B0B6A000B420C /* cool@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = 14B87966280B0B6A000B420C /* cool@3x.png */; };
+		D26120600000000000000011 /* bars@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = D26120600000000000000001 /* bars@2x.png */; };
+		D26120600000000000000012 /* bars@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = D26120600000000000000002 /* bars@3x.png */; };
 		14B8796B280B0B8B000B420C /* dragons@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 14B87969280B0B8B000B420C /* dragons@2x.png */; };
 		14B8796C280B0B8B000B420C /* dragons@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = 14B8796A280B0B8B000B420C /* dragons@3x.png */; };
 		1AB1DF1AEA97BA7D72710308 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E52CA6F25B9939630329EC68 /* PrivacyInfo.xcprivacy */; };
@@ -91,6 +93,8 @@
 		147D55DA28971496002DC120 /* libreact-native-mail.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; path = "libreact-native-mail.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		14B87965280B0B6A000B420C /* cool@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "cool@2x.png"; path = "../../assets/icons/cool/Assets.xcassets/AppIcon.appiconset/cool@2x.png"; sourceTree = "<group>"; };
 		14B87966280B0B6A000B420C /* cool@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "cool@3x.png"; path = "../../assets/icons/cool/Assets.xcassets/AppIcon.appiconset/cool@3x.png"; sourceTree = "<group>"; };
+		D26120600000000000000001 /* bars@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "bars@2x.png"; path = "../../assets/icons/bars/bars@2x.png"; sourceTree = "<group>"; };
+		D26120600000000000000002 /* bars@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "bars@3x.png"; path = "../../assets/icons/bars/bars@3x.png"; sourceTree = "<group>"; };
 		14B87969280B0B8B000B420C /* dragons@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "dragons@2x.png"; path = "../../assets/icons/dragons/Assets.xcassets/AppIcon.appiconset/dragons@2x.png"; sourceTree = "<group>"; };
 		14B8796A280B0B8B000B420C /* dragons@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "dragons@3x.png"; path = "../../assets/icons/dragons/Assets.xcassets/AppIcon.appiconset/dragons@3x.png"; sourceTree = "<group>"; };
 		3B4392A12AC88292D35C810B /* Pods-MpeiApp.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MpeiApp.debug.xcconfig"; path = "Target Support Files/Pods-MpeiApp/Pods-MpeiApp.debug.xcconfig"; sourceTree = "<group>"; };
@@ -221,6 +225,8 @@
 				14B8796A280B0B8B000B420C /* dragons@3x.png */,
 				14B87965280B0B6A000B420C /* cool@2x.png */,
 				14B87966280B0B6A000B420C /* cool@3x.png */,
+				D26120600000000000000001 /* bars@2x.png */,
+				D26120600000000000000002 /* bars@3x.png */,
 			);
 			path = AppIcons;
 			sourceTree = "<group>";
@@ -440,6 +446,8 @@
 				81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */,
 				14B8796C280B0B8B000B420C /* dragons@3x.png in Resources */,
 				14B87968280B0B6A000B420C /* cool@3x.png in Resources */,
+				D26120600000000000000011 /* bars@2x.png in Resources */,
+				D26120600000000000000012 /* bars@3x.png in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				14B8796B280B0B8B000B420C /* dragons@2x.png in Resources */,
 				1469CF4D28AEB3F100848D43 /* GoogleService-Info.plist in Resources */,

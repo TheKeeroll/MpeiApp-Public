@@ -77,7 +77,7 @@ const unavailableContext: LoyaltyContextValue = {
   effectiveContentAccess: false,
   adsRemovalUnlocked: false,
   canUseLightTheme: false,
-  canUseIcon: iconName => iconName === 'cool' || (iconName === 'bars' && Platform.OS === 'android'),
+  canUseIcon: iconName => iconName === 'cool' || iconName === 'bars',
   canUseQRFrame: frameName => frameName === 'qr-frame',
   isCatalogItemOwned: () => false,
   getCatalogItem: getLoyaltyCatalogItem,
@@ -145,9 +145,9 @@ export const LoyaltyProvider: React.FC<React.PropsWithChildren> = ({children}) =
   const canUseLightTheme = effectiveContentAccess || state.lightThemeUnlocked;
 
   const canUseIcon = React.useCallback((iconName: AppIconName): boolean => (
-    iconName === 'bars' ? Platform.OS === 'android' : iconName === 'cool'
+    iconName === 'cool' || iconName === 'bars'
     || effectiveContentAccess
-    || state.unlockedIconIds.includes(iconName as Exclude<AppIconName, 'cool'>)
+    || state.unlockedIconIds.includes(iconName)
   ), [effectiveContentAccess, state.unlockedIconIds]);
 
   const canUseQRFrame = React.useCallback((frameName: QRFrameName): boolean => (

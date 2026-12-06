@@ -12,8 +12,7 @@ export const iconPreviews: Record<AppIconName, ImageSourcePropType> = {
   crysign: require('../../../assets/images/crysign.webp'),
 };
 
-export const availableAppIcons = (Object.keys(iconPreviews) as AppIconName[])
-  .filter(icon => icon !== 'bars' || Platform.OS === 'android');
+export const availableAppIcons = Object.keys(iconPreviews) as AppIconName[];
 
 export const hasThemedIcon = (icon: AppIconName) =>
   Platform.OS === 'android' && ['cool', 'bars', 'simple', 'crysign'].includes(icon);

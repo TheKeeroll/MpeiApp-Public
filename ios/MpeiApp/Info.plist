@@ -12,6 +12,15 @@
 	<dict>
 		<key>CFBundleAlternateIcons</key>
 		<dict>
+			<key>bars</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>bars</string>
+				</array>
+				<key>UIPrerenderedIcon</key>
+				<false/>
+			</dict>
 			<key>cool</key>
 			<dict>
 				<key>CFBundleIconFiles</key>

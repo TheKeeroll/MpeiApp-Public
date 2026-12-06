@@ -7,7 +7,15 @@ import {
 } from './LoyaltyCatalog';
 
 const LOYALTY_STORAGE_KEY = 'state';
-const MAX_REWARDED_VIEWS_PER_DAY = 5;
+const variableReward = {min: 2, max: 5} as const;
+export const DAILY_REWARDED_REWARDS = [
+  {min: 10, max: 10},
+  {min: 6, max: 6},
+  variableReward,
+  variableReward,
+  variableReward,
+] as const;
+const MAX_REWARDED_VIEWS_PER_DAY = DAILY_REWARDED_REWARDS.length;
 
 export type LoyaltyFeature = 'route' | 'qrRegistration' | 'scheduleSearch';
 
@@ -299,14 +307,9 @@ export class LoyaltyService {
   }
 
   private getRewardedRewardAmount(successfulViewsToday: number): number {
-    if (successfulViewsToday === 0) {
-      return 10;
-    }
-    if (successfulViewsToday === 1) {
-      return 6;
-    }
-
-    return 2 + Math.floor(Math.max(0, Math.min(0.999999, this.random())) * 4);
+    const {min, max} = DAILY_REWARDED_REWARDS[successfulViewsToday]!;
+    if (min === max) return min;
+    return min + Math.floor(Math.max(0, Math.min(0.999999, this.random())) * (max - min + 1));
   }
 
   private isItemOwned(state: LoyaltyState, item: LoyaltyCatalogItem): boolean {
