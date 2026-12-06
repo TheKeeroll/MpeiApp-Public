@@ -13,25 +13,26 @@ const preferencesKey = 'appearance.seasonalEffects';
 const easterDatesKey = 'appearance.easterDates';
 type EffectChoice = SeasonalEffectId | 'off';
 type Preferences = {automatic: boolean; choice: EffectChoice};
-const defaults: Preferences = {automatic: false, choice: 'off'};
+const unavailablePreferences: Preferences = {automatic: false, choice: 'off'};
 
 function readLocalValue(key: string): unknown {
   try { return JSON.parse(BARSAPI.mStorage?.getString(key) ?? 'null'); }
   catch { return undefined; }
 }
 
-function readPreferences(): Preferences {
+function readPreferences(available: boolean): Preferences {
   const saved = readLocalValue(preferencesKey) as Partial<Preferences> | undefined;
+  const choice = saved?.choice === 'off' ? 'off' : SEASONAL_EFFECTS.find(effect => effect.id === saved?.choice)?.id;
   return {
-    automatic: saved?.automatic === true,
-    choice: SEASONAL_EFFECTS.find(effect => effect.id === saved?.choice)?.id ?? 'off',
+    automatic: typeof saved?.automatic === 'boolean' ? saved.automatic : available && choice === undefined,
+    choice: choice ?? 'off',
   };
 }
 
 const Context = React.createContext({
   available: false,
   foreground: false,
-  preferences: defaults,
+  preferences: unavailablePreferences,
   selected: undefined as SeasonalEffectId | undefined,
   canUse: (_id: SeasonalEffectId): boolean => false,
   select: (_choice: EffectChoice) => {},
@@ -44,7 +45,7 @@ export function SeasonalEffectsProvider({children}: React.PropsWithChildren) {
   const date = useMoscowDate();
   const {year, month} = readMoscowCalendarDay(date);
   const [foreground, setForeground] = React.useState(AppState.currentState === 'active');
-  const [preferences, setPreferences] = React.useState(readPreferences);
+  const [preferences, setPreferences] = React.useState(() => readPreferences(available));
   const [easterDates, setEasterDates] = React.useState(() => readLocalValue(easterDatesKey) as EasterDates | undefined);
   const attemptedYear = React.useRef<number | undefined>(undefined);
   const canUse = React.useCallback((id: SeasonalEffectId) =>
