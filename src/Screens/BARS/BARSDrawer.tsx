@@ -1,5 +1,5 @@
-import { createDrawerNavigator, DrawerContentScrollView } from "@react-navigation/drawer";
-import React, {Fragment, JSX, useState} from "react";
+import { createDrawerNavigator, DrawerContentScrollView, useDrawerStatus } from "@react-navigation/drawer";
+import React, {JSX, useState} from "react";
 import BARSMainScreen, { convertDate } from "./Marks/BARSMainScreen";
 import RecordBookScreen from "./RecordBook/RecordBookScreen";
 import ReportsScreen from "./Reports/ReportsScreen";
@@ -28,6 +28,7 @@ import BooksScreen from "./Books/BooksScreen";
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {useDeferredInlineAd} from "../../Ads/useDeferredInlineAd";
 import {YANDEX_INLINE_AD_PLACEMENTS} from "../../Ads/AdPlacements";
+import {SeasonalExclusion} from "../../Seasonal/SeasonalExclusion";
 
 const Drawer = createDrawerNavigator()
 
@@ -234,6 +235,7 @@ const DrawerButton: React.FC<{ navigation: any, presserId: number, id: number, o
 
 const DrawerContent: React.FC<{navigation: any}> = (props)=>{
     const inlineAd = useDeferredInlineAd(YANDEX_INLINE_AD_PLACEMENTS.drawer, 'drawer')
+    const drawerOpen = useDrawerStatus() === 'open';
     const [pressedId, setPressedId] = useState(0)
     const {colors} = useTheme<CustomTheme>()
     const insets = useSafeAreaInsets();
@@ -357,7 +359,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
     }
 
     return(
-        <Fragment>
+        <SeasonalExclusion excludeParticles={drawerOpen} style={{flex: 1}}>
             <SafeAreaView edges={['top', 'left', 'bottom']} style={{flex: 1, backgroundColor: colors.background}}>
                 <View ref={inlineAd.viewportRef} collapsable={false} onLayout={inlineAd.onViewportLayout} style={{flex: 1}}>
                 <DrawerContentScrollView {...inlineAd.scrollProps} contentContainerStyle={{paddingBottom: 12}}>
@@ -461,7 +463,7 @@ const DrawerContent: React.FC<{navigation: any}> = (props)=>{
                     <EIcon name={'log-out'} color={colors.notification} adjustsFontSizeToFit size={20}/>
                 }/>
             </SafeAreaView>
-        </Fragment>
+        </SeasonalExclusion>
     )
 }
 

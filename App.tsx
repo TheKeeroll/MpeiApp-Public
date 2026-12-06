@@ -1,7 +1,8 @@
 import * as React from 'react';
-import {DeviceEventEmitter, Platform, StatusBar} from "react-native";
+import {DeviceEventEmitter, Platform, StatusBar, View} from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import {DarkTheme as NavigationDark, DefaultTheme as NavigationLight, NavigationContainer} from "@react-navigation/native";
+import {DarkTheme as NavigationDark, DefaultTheme as NavigationLight, NavigationContainer,
+  type NavigationContainerRef, type NavigationState, type ParamListBase} from "@react-navigation/native";
 import BARSAPI from "./src/Common/Globals";
 import Navigator from "./src/Screens/Navigator";
 import {useState} from "react";
@@ -25,9 +26,20 @@ import './src/Vpn/VpnSubscriptionRuntime';
 import {useIOSScheduleWidgetSync} from './src/Widgets/useIOSScheduleWidgetSync';
 import {useAndroidScheduleWidgetSync} from './src/Widgets/useAndroidScheduleWidgetSync';
 import AppUpdateCheck from './src/Updates/AppUpdateCheck';
-import {MailSessionProvider} from './src/Mail/MailSession';
+import {MailSessionProvider, useMailSession} from './src/Mail/MailSession';
 import {StoreReviewProvider} from './src/Reviews/StoreReview';
-const App: React.FC = () =>{
+import {SeasonalEffectsProvider} from './src/Seasonal/SeasonalEffectsPreferences';
+import {SeasonalExclusionProvider} from './src/Seasonal/SeasonalExclusion';
+import {SeasonalOverlay} from './src/Seasonal/SeasonalOverlay';
+import {activeSeasonalRoute, canShowSeasonalEffectsOnRoute, type SeasonalRoute} from './src/Seasonal/SeasonalRoutes';
+
+function AppSeasonalOverlay({login, route, legacyMail}: {login: LoginState; route: SeasonalRoute; legacyMail: boolean}) {
+  const mail = useMailSession();
+  return <SeasonalOverlay allowed={canShowSeasonalEffectsOnRoute(login, route)
+    && (route.root !== 'mail' || !!mail.login || legacyMail)} routeKeys={route.keys}/>;
+}
+
+const App: React.FC<{activeRoute: SeasonalRoute}> = ({activeRoute}) =>{
 
   const {colors} = useTheme<CustomTheme>()
   const [loggedIn, setLoggedIn] = useState<LoginState>(BARSAPI.LoginState)
@@ -68,7 +80,11 @@ const App: React.FC = () =>{
   }
   return <StoreReviewProvider blocked={loggedIn !== 'LOGGED_IN' || updatePending || isPrivacyModalVisible}>
     <MailSessionProvider barsLoggedIn={loggedIn === 'LOGGED_IN'} legacy={legacyMail}>
-      {renderScreen()}<AppUpdateCheck loginState={loggedIn} onPendingChange={setUpdatePending}/>
+      <View style={{flex: 1}}>
+        {renderScreen()}
+        <AppSeasonalOverlay login={loggedIn} route={activeRoute} legacyMail={legacyMail}/>
+      </View>
+      <AppUpdateCheck loginState={loggedIn} onPendingChange={setUpdatePending}/>
     </MailSessionProvider>
   </StoreReviewProvider>;
 }
@@ -79,16 +95,23 @@ const App: React.FC = () =>{
 
 const ThemedApp: React.FC = () => {
     const {theme} = useAppAppearance();
+    const navigation = React.useRef<NavigationContainerRef<ParamListBase>>(null);
+    const [activeRoute, setActiveRoute] = React.useState(() => activeSeasonalRoute());
+    const updateRoute = React.useCallback((state?: NavigationState) => {
+        const next = activeSeasonalRoute(state ?? navigation.current?.getRootState());
+        setActiveRoute(previous => previous.root === next.root && previous.keys.length === next.keys.length
+            && previous.keys.every((key, index) => key === next.keys[index]) ? previous : next);
+    }, []);
     const navigationTheme = React.useMemo(() => {
         const base = theme.dark ? NavigationDark : NavigationLight;
         const {background, backdrop, text, textUnderline, notification} = theme.colors;
         return {...base, colors: {...base.colors, primary: textUnderline, background, card: backdrop, text, notification}};
     }, [theme]);
-    return <NavigationContainer theme={navigationTheme}>
+    return <NavigationContainer ref={navigation} theme={navigationTheme} onReady={updateRoute} onStateChange={updateRoute}>
         {Platform.OS === 'android' && <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'}/>}
         <PaperProvider theme={theme}>
             <AdsProvider>
-                <App/>
+                <App activeRoute={activeRoute}/>
                 <TokenBalanceBadge/>
             </AdsProvider>
         </PaperProvider>
@@ -101,7 +124,11 @@ const AppEntry: React.FC = () => {
             <ReduxProvider store={Store}>
                 <GestureHandlerRootView style={{flex:1}}>
                     <LoyaltyProvider>
-                        <AppearanceProvider><ThemedApp/></AppearanceProvider>
+                        <SeasonalEffectsProvider>
+                            <SeasonalExclusionProvider>
+                                <AppearanceProvider><ThemedApp/></AppearanceProvider>
+                            </SeasonalExclusionProvider>
+                        </SeasonalEffectsProvider>
                     </LoyaltyProvider>
                 </GestureHandlerRootView>
             </ReduxProvider>

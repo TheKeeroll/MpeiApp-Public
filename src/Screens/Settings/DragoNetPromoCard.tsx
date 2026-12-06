@@ -24,6 +24,7 @@ import {dragonetTelegramUrl, vpnSubscriptionService} from '../../Vpn/VpnSubscrip
 import {getAndroidVpnClient, type AndroidVpnClient} from '../../Vpn/AndroidVpnClients';
 import {DRAGONET_PROMO_ART, DragoNetSlogan, PromoAppIconsMarquee} from '../../Vpn/DragoNetPromoVisuals';
 import {getDemoFailureAlert} from '../../Vpn/VpnSubscriptionUiState';
+import {SeasonalExclusion} from '../../Seasonal/SeasonalExclusion';
 
 const INCY_APP_STORE_URL = 'https://apps.apple.com/ru/app/incy/id6756943388';
 const DEMO_CONFIGURATION_NOTE = 'Часть конфигураций у вас может не работать - это нормально: они рассчитаны на другие приложения/платформы';
@@ -432,7 +433,7 @@ const DragoNetPromoCard: React.FC = () => {
 
   return (
     <>
-      <View style={{width: '100%', marginTop: 14, overflow: 'hidden', borderRadius: 10, backgroundColor: colors.primary}}>
+      <SeasonalExclusion style={{width: '100%', marginTop: 14, overflow: 'hidden', borderRadius: 10, backgroundColor: colors.primary}}>
         <View style={{width: '100%'}}>
           <Image source={DRAGONET_PROMO_ART} accessible={false} style={[StyleSheet.absoluteFill, {width: '100%', height: '100%', resizeMode: 'cover', borderRadius: 10}]}/>
           <View style={{padding: 16, backgroundColor: withOpacity('#09070B', 78)}}>
@@ -488,7 +489,7 @@ const DragoNetPromoCard: React.FC = () => {
             />
           </View>
         </View>
-      </View>
+      </SeasonalExclusion>
       <DemoResultSheet
         visible={isDemoSheetVisible}
         access={snapshot.demoAccess}

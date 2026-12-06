@@ -8,6 +8,7 @@ import {dragoNetPromoService, type DragoNetPromoOpportunity} from './DragoNetPro
 import {DragoNetPromoImpressionTracker, getVisibleAreaFraction, isDragoNetPromoRouteVisible, type WindowRect} from './DragoNetPromoVisibility';
 import {navigateToDragoNet} from './DragoNetPromoNavigation';
 import {DRAGONET_PROMO_ART, DragoNetSlogan, getDragoNetBannerArtFrame, PromoAppIconsMarquee} from './DragoNetPromoVisuals';
+import {SeasonalExclusion} from '../Seasonal/SeasonalExclusion';
 
 export type PromoViewport = {
   viewportRef: React.RefObject<React.ComponentRef<typeof View> | null>;
@@ -73,7 +74,7 @@ const DragoNetPromoBanner: React.FC<PromoViewport & {
   const art = Image.resolveAssetSource(artwork);
   const artFrame = getDragoNetBannerArtFrame(size.width, size.height, art?.width ?? 941, art?.height ?? 1430);
   return (
-    <View ref={frameRef} collapsable={false} onLayout={onLayout} style={{width: '94%', maxWidth: 560, alignSelf: 'center', marginTop: 12, marginBottom: 8}}>
+    <SeasonalExclusion ref={frameRef} onLayout={onLayout} style={{width: '94%', maxWidth: 560, alignSelf: 'center', marginTop: 12, marginBottom: 8}}>
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={partner ? [partner.title, partner.slogan, partner.leftCaption, partner.rightCaption].join('. ')
@@ -105,7 +106,7 @@ const DragoNetPromoBanner: React.FC<PromoViewport & {
           </View>
         </View>
       </TouchableOpacity>
-    </View>
+    </SeasonalExclusion>
   );
 };
 

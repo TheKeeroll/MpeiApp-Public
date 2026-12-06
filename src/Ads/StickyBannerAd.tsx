@@ -2,6 +2,7 @@ import React from 'react';
 import {LayoutChangeEvent, View} from 'react-native';
 import {BannerAdSize, BannerView} from 'yandex-mobile-ads';
 import {StickyAdPlacement, useAds} from './AdsProvider';
+import {SeasonalExclusion} from '../Seasonal/SeasonalExclusion';
 
 type StickyBannerAdProps = {
   placement: StickyAdPlacement;
@@ -67,7 +68,7 @@ const StickyBannerSession: React.FC<StickyBannerAdProps> = ({placement}) => {
       style={{width: '100%', alignSelf: 'stretch', alignItems: 'center'}}
     >
       {adSize ? (
-        <View style={{width: adSize.width, height: isLoaded ? adSize.height : 0, overflow: 'hidden'}}>
+        <SeasonalExclusion excludeParticles={isLoaded} style={{width: adSize.width, height: isLoaded ? adSize.height : 0, overflow: 'hidden'}}>
           <BannerView
             size={adSize}
             adRequest={adRequest}
@@ -78,7 +79,7 @@ const StickyBannerSession: React.FC<StickyBannerAdProps> = ({placement}) => {
             }}
             style={{opacity: isLoaded ? 1 : 0}}
           />
-        </View>
+        </SeasonalExclusion>
       ) : null}
     </View>
   );

@@ -182,12 +182,22 @@ const QRCodeScanner: React.FC = () => {
   })
 
   useEffect(() => {
-    (async () => {
-      const permission = await Camera.requestCameraPermission();
-      const granted = permission === "granted";
-      setHasPermission(granted);
-      setIsLoading(!granted);
-    })();
+    let active = true;
+    // Let navigation draw the scanner before the system window freezes its backdrop.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        void Camera.requestCameraPermission().then(permission => {
+          if (!active) return;
+          const granted = permission === "granted";
+          setHasPermission(granted);
+          setIsLoading(!granted);
+        });
+      });
+    });
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+    };
   }, []);
 
   useFocusEffect(

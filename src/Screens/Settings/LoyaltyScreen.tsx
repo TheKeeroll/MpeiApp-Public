@@ -13,6 +13,11 @@ import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import type {QRFrameName} from '../../API/BARS';
 import {AppearanceChoice, AppearanceControls, appearanceSummary} from './AppearanceControls';
 import {hasThemedIcon, iconPreviews} from './IconAppearance';
+import {SeasonalEffectPreview} from './SeasonalEffectsPanel';
+import {useSeasonalEffects} from '../../Seasonal/SeasonalEffectsPreferences';
+import {SEASONAL_EFFECTS} from '../../Seasonal/SeasonalEffectsCatalog';
+import {SEASONAL_MEMORY_NOTICE} from '../../Seasonal/SeasonalDevice';
+import {SeasonalExclusion} from '../../Seasonal/SeasonalExclusion';
 
 const qrFramePreviewSources: Record<Exclude<QRFrameName, 'qr-frame'>, ImageSourcePropType> = {
   empty: require('../../../assets/images/QRScan/qr-no_frame_text.webp'),
@@ -32,6 +37,8 @@ const CatalogPreview: React.FC<{item: LoyaltyCatalogItem, owned: boolean}> = ({i
     return <Image source={qrFramePreviewSources[item.frameName]} resizeMode="contain" style={{height: 50, width: 50, opacity: owned ? .75 : 1}}/>;
   }
 
+  if (item.seasonalEffectId) return <SeasonalEffectPreview id={item.seasonalEffectId} size={38}/>;
+
   return <MaterialIcons name="light-mode" size={29} color={owned ? colors.accent : colors.textUnderline}/>;
 };
 
@@ -39,6 +46,7 @@ const customizationCatalog = LOYALTY_CATALOG.filter(item => item.kind !== 'ads-r
   && (Platform.OS === 'android' || item.iconName !== 'cool'));
 const categories = [
   {id: 'all', title: 'Все'}, {id: 'theme', title: 'Темы'}, {id: 'icon', title: 'Иконки'}, {id: 'qr-frame', title: 'QR-рамки'},
+  {id: 'seasonal-effect', title: 'Анимации'},
 ] as const;
 const adsRemovalItem = getLoyaltyCatalogItem('ads-removal');
 
@@ -50,6 +58,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
   const scrollRef = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [rewardedY, setRewardedY] = React.useState<number>();
   const {adsEnabled} = useAds();
+  const {available: seasonalAvailable} = useSeasonalEffects();
   const {
     adsRemovalUnlocked,
     displayedBalance,
@@ -120,7 +129,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
         </View>
 
         {adsEnabled ? (
-          <View ref={rewarded.slotRef} collapsable={false} onLayout={onRewardedLayout}
+          <SeasonalExclusion ref={rewarded.slotRef} onLayout={onRewardedLayout}
             style={{marginTop: 16, borderRadius: 12, backgroundColor: colors.surface}}>
             <TouchableOpacity disabled={rewarded.disabled} onPress={() => void rewarded.show()} activeOpacity={.85}
               accessibilityRole="button" accessibilityLabel="Посмотреть рекламу за токены" style={{padding: 14}}>
@@ -144,7 +153,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
                 <Text style={{fontWeight: 'bold', color: colors.textUnderline}}>{rewardedButtonTitle}</Text>
               </TouchableOpacity>
             </TouchableOpacity>
-          </View>
+          </SeasonalExclusion>
         ) : (
           <View onLayout={onRewardedLayout} style={{marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: colors.surface}}>
             <Text style={{fontSize: 18, fontWeight: 'bold', color: colors.text}}>Реклама отключена</Text>
@@ -190,8 +199,11 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
           {categories.map(({id, title}) => <AppearanceChoice key={id} title={title} selected={category === id}
             onPress={() => setCategory(id)}/>)}
         </View>
-        {customizationCatalog.filter(item => category === 'all' || item.kind === category).map(item => {
+        {category === 'seasonal-effect' && !seasonalAvailable && <Text style={{color: colors.warning, marginTop: 12}}>{SEASONAL_MEMORY_NOTICE}</Text>}
+        {customizationCatalog.filter(item => (category === 'all' || item.kind === category)
+          && (seasonalAvailable || item.kind !== 'seasonal-effect')).map(item => {
           const owned = isCatalogItemOwned(item);
+          const effect = SEASONAL_EFFECTS.find(candidate => candidate.id === item.seasonalEffectId);
           const manageTheme = owned && item.kind === 'theme';
           const statusText = item.price === 0 ? 'Бесплатно' : owned
             ? effectiveContentAccess ? 'Доступно с DragoNet' : 'Куплено'
@@ -219,6 +231,7 @@ const LoyaltyScreen: React.FC<{navigation: any, route: any}> = props => {
                 <View style={{marginLeft: 12, flex: 1}}>
                   <Text style={{fontSize: 16, fontWeight: 'bold', color: colors.text}}>{item.title}</Text>
                   {item.kind === 'theme' && <Text style={{marginTop: 3, color: colors.text}}>{appearanceSummary}</Text>}
+                  {effect && <Text style={{marginTop: 3, color: colors.text}}>{effect.description}</Text>}
                   {item.iconName && hasThemedIcon(item.iconName) && <Text style={{color: colors.textUnderline}}>тематич.</Text>}
                   <Text style={{marginTop: 2, color: owned ? colors.text : colors.textUnderline}}>{statusText}</Text>
                 </View>

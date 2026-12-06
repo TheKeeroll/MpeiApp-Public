@@ -1,5 +1,6 @@
 import {createMMKV, type MMKV} from 'react-native-mmkv';
 import type {AppIconName, QRFrameName} from '../API/BARS';
+import {isSeasonalHoliday, type SeasonalHolidayId} from '../Seasonal/SeasonalEffectsCatalog';
 import {
   getLoyaltyCatalogItem,
   type LoyaltyCatalogItem,
@@ -34,6 +35,7 @@ export type LoyaltyState = {
   dailyFeatureUses: Record<LoyaltyFeature, number>;
   unlockedIconIds: Exclude<AppIconName, 'cool'>[];
   unlockedQRFrameIds: Exclude<QRFrameName, 'qr-frame'>[];
+  unlockedHolidayIds: SeasonalHolidayId[];
   lightThemeUnlocked: boolean;
   adsRemovalUnlocked: boolean;
 };
@@ -69,6 +71,7 @@ const cloneState = (state: LoyaltyState): LoyaltyState => ({
   dailyFeatureUses: {...state.dailyFeatureUses},
   unlockedIconIds: [...state.unlockedIconIds],
   unlockedQRFrameIds: [...state.unlockedQRFrameIds],
+  unlockedHolidayIds: [...state.unlockedHolidayIds],
 });
 
 const normalizeState = (rawState: Partial<LoyaltyState>, day: string): LoyaltyState => {
@@ -101,10 +104,27 @@ const normalizeState = (rawState: Partial<LoyaltyState>, day: string): LoyaltySt
     },
     unlockedIconIds: [...new Set(unlockedIconIds)],
     unlockedQRFrameIds: [...new Set(unlockedQRFrameIds)],
+    unlockedHolidayIds: Array.isArray(rawState.unlockedHolidayIds)
+      ? [...new Set(rawState.unlockedHolidayIds.filter(isSeasonalHoliday))] : [],
     lightThemeUnlocked: rawState.lightThemeUnlocked === true,
     adsRemovalUnlocked: rawState.adsRemovalUnlocked === true,
   };
 };
+
+export function isLoyaltyItemOwned(state: LoyaltyState, item: LoyaltyCatalogItem): boolean {
+  switch (item.kind) {
+    case 'theme':
+      return state.lightThemeUnlocked;
+    case 'icon':
+      return item.price === 0 || (!!item.iconName && item.iconName !== 'cool' && state.unlockedIconIds.includes(item.iconName));
+    case 'qr-frame':
+      return !!item.frameName && state.unlockedQRFrameIds.includes(item.frameName);
+    case 'seasonal-effect':
+      return item.price === 0 || (isSeasonalHoliday(item.seasonalEffectId) && state.unlockedHolidayIds.includes(item.seasonalEffectId));
+    case 'ads-removal':
+      return state.adsRemovalUnlocked;
+  }
+}
 
 /**
  * All balance and daily-limit mutations pass through this synchronous service.
@@ -226,7 +246,7 @@ export class LoyaltyService {
     let result: LoyaltyPurchaseResult = {status: 'ALREADY_PURCHASED', item};
 
     this.mutate(state => {
-      if (this.isItemOwned(state, item)) {
+      if (isLoyaltyItemOwned(state, item)) {
         result = {status: 'ALREADY_PURCHASED', item};
         return;
       }
@@ -250,6 +270,9 @@ export class LoyaltyService {
           if (item.frameName && !state.unlockedQRFrameIds.includes(item.frameName)) {
             state.unlockedQRFrameIds.push(item.frameName);
           }
+          break;
+        case 'seasonal-effect':
+          if (isSeasonalHoliday(item.seasonalEffectId)) state.unlockedHolidayIds.push(item.seasonalEffectId);
           break;
         case 'ads-removal':
           state.adsRemovalUnlocked = true;
@@ -312,18 +335,6 @@ export class LoyaltyService {
     return min + Math.floor(Math.max(0, Math.min(0.999999, this.random())) * (max - min + 1));
   }
 
-  private isItemOwned(state: LoyaltyState, item: LoyaltyCatalogItem): boolean {
-    switch (item.kind) {
-      case 'theme':
-        return state.lightThemeUnlocked;
-      case 'icon':
-        return item.price === 0 || (!!item.iconName && item.iconName !== 'cool' && state.unlockedIconIds.includes(item.iconName));
-      case 'qr-frame':
-        return item.frameName ? state.unlockedQRFrameIds.includes(item.frameName) : false;
-      case 'ads-removal':
-        return state.adsRemovalUnlocked;
-    }
-  }
 }
 
 export const loyaltyService = new LoyaltyService();

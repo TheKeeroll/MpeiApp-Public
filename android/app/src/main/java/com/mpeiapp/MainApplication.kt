@@ -15,6 +15,7 @@ class MainApplication : Application(), ReactApplication {
             packageList = PackageList(this).packages.apply {
                 add(SharedStoragePackager())
                 add(DeviceArchitecturePackage())
+                add(DeviceMemoryPackage())
                 add(MailTransportPackage())
                 add(SystemPalettePackage())
                 add(StoreReviewPackage())

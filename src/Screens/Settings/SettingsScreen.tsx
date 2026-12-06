@@ -43,6 +43,7 @@ import {PRIVACY_POLICY_URL, TERMS_OF_USE_URL} from '../../Ads/AdPrivacyPreferenc
 import {AppearancePanel} from './AppearanceControls';
 import {availableAppIcons} from './IconAppearance';
 import {useStoreReviewRequest} from '../../Reviews/StoreReview';
+import {SeasonalEffectsPanel} from './SeasonalEffectsPanel';
 
 const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
@@ -72,6 +73,7 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     <AdPrivacySettingsButton/>
                     <ListSeparator title={'Оформление'}/>
                     <AppearancePanel unlocked={canUseLightTheme} onLockedPress={() => openCustomization(getLoyaltyCatalogItem('light-theme'))}/>
+                    <SeasonalEffectsPanel onLockedPress={openCustomization}/>
                     <IconSelector items={[]} availableIcons={availableIcons}
                         onLockedIconPress={icon => openCustomization(getIconLoyaltyCatalogItem(icon))}
                         icon={
