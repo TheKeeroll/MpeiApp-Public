@@ -12,15 +12,14 @@ export type PartnerPromo = Readonly<{
   artwork?: ImageSourcePropType;
 }>;
 
-export const partnerPromos: readonly PartnerPromo[] = [];
-
-export const testPartnerPromo: PartnerPromo = {
-  id: 'partner-test',
-  primaryProbability: 0.75,
-  reducedProbability: 0.33,
-  title: 'Partner test',
-  slogan: 'Partner test slogan',
-  leftCaption: 'Partner test details',
-  rightCaption: 'Partner test link',
-  url: 'https://example.com/?campaign=mpeiapp-partner-test',
-};
+export const partnerPromos: readonly PartnerPromo[] = [{
+  id: 'advertising-space',
+  primaryProbability: 0.55,
+  reducedProbability: 0.20,
+  title: 'Место для вашей рекламы',
+  slogan: 'С заботой о студентах',
+  leftCaption: 'Продвигайте товары и услуги, интересные студентам. Сомнительные предложения отклоняем.',
+  rightCaption: 'Написать в Telegram',
+  url: 'https://t.me/DragonSavA',
+  artwork: require('../../assets/images/Partners/advertising-space.webp'),
+}];

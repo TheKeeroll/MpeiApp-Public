@@ -1,6 +1,6 @@
 import {createMMKV, type MMKV} from 'react-native-mmkv';
 import {initialDragoNetPromoState, normalizeDragoNetPromoState, recordDragoNetPromoImpression, shouldShowDragoNetPromo, type DragoNetPromoState} from './DragoNetPromoPolicy';
-import {partnerPromos, testPartnerPromo, type PartnerPromo} from './PartnerPromo';
+import {partnerPromos, type PartnerPromo} from './PartnerPromo';
 
 export type DragoNetPromoOpportunity = {
   readonly selected: boolean;
@@ -71,4 +71,4 @@ export class DragoNetPromoService {
 
 // Separate from BARS account storage so the device-wide cycle survives logout.
 export const dragoNetPromoService = new DragoNetPromoService(promoStorage, partnerPromos);
-export const testPartnerPromoService = new DragoNetPromoService(promoStorage, [testPartnerPromo], 'test-partner-cycle');
+export const demoDragoNetPromoService = new DragoNetPromoService(promoStorage, partnerPromos, 'test-partner-cycle');

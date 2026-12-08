@@ -15,7 +15,7 @@ jest.mock('../src/Vpn/DragoNetPromoBanner', () => {
   return (props: Record<string, unknown>) => React.createElement('DragoNetPromoMock', props);
 });
 const {useDragoNetPromo} = require('../src/Vpn/useDragoNetPromo');
-const {dragoNetPromoService, testPartnerPromoService} = require('../src/Vpn/DragoNetPromoService');
+const {dragoNetPromoService, demoDragoNetPromoService} = require('../src/Vpn/DragoNetPromoService');
 
 const Harness: React.FC<{visitKey?: string; eligible?: boolean; mounted?: boolean}> = ({visitKey = 'tasks', eligible = true, mounted = true}) => {
   const promo = useDragoNetPromo(visitKey, eligible);
@@ -35,17 +35,23 @@ describe('DragoNet promotion visits', () => {
   });
   const banners = () => tree.root.findAll(node => typeof node.type === 'string' && Boolean(node.props.opportunity));
 
-  it('only uses the placeholder campaign in the built-in test account', async () => {
-    jest.spyOn(testPartnerPromoService, 'createOpportunity').mockImplementation(() =>
-      ({selected: true, counted: false, partner: {id: 'partner-test'}}));
+  it('uses the same campaign with separate partner counters for the built-in test account', async () => {
+    choose.mockRestore();
+    const production = dragoNetPromoService.createOpportunity(0.9, () => 0);
+    const demo = demoDragoNetPromoService.createOpportunity(0.9, () => 0);
+    expect(demo.partner?.id).toBe('advertising-space');
+    expect(demo.partner).toBe(production.partner);
+    jest.spyOn(dragoNetPromoService, 'createOpportunity').mockReturnValue(production);
+    jest.spyOn(demoDragoNetPromoService, 'createOpportunity').mockReturnValue(demo);
     await ReactTestRenderer.act(() => { tree = ReactTestRenderer.create(<Harness/>); });
-    expect(banners()[0]!.props.opportunity.partner).toBeUndefined();
+    expect(banners()[0]!.props.service).toBe(dragoNetPromoService);
     mockTestMode = true;
     await ReactTestRenderer.act(() => tree.update(<Harness/>));
-    expect(banners()[0]!.props.opportunity.partner.id).toBe('partner-test');
+    expect(banners()[0]!.props.opportunity).toBe(demo);
+    expect(banners()[0]!.props.service).toBe(demoDragoNetPromoService);
     mockTestMode = false;
     await ReactTestRenderer.act(() => tree.update(<Harness/>));
-    expect(banners()[0]!.props.opportunity.partner).toBeUndefined();
+    expect(banners()[0]!.props.opportunity).toBe(production);
   });
 
   it('chooses once per visit and retains the decision and impression across footer remounts', async () => {
