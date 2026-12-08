@@ -128,9 +128,9 @@ const DragoNetPromoBanner: React.FC<PromoViewport & {
 };
 
 const styles = StyleSheet.create({
-  partnerHero: {minHeight: 108, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 12, backgroundColor: '#0E1C28'},
+  partnerHero: {minHeight: 108, justifyContent: 'center', backgroundColor: '#0E1C28'},
   partnerArt: {width: '100%', height: '100%'},
-  partnerHeading: {maxWidth: '62%', gap: 5},
+  partnerHeading: {maxWidth: '65%', paddingHorizontal: 14, paddingVertical: 12, gap: 5},
   partnerTitle: {color: '#FFFFFF', fontSize: 21, lineHeight: 25, fontWeight: '800'},
   partnerSlogan: {color: '#FFD18A', fontSize: 13, fontWeight: '600'},
   partnerFooter: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
