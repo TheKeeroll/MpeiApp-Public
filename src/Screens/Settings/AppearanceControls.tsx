@@ -7,7 +7,7 @@ import {type CustomTheme, withOpacity} from '../../Themes/Themes';
 
 export const appearanceSummary = Platform.OS === 'android'
   ? 'Светлая, тёмная и системная тема, цвет интерфейса и AMOLED'
-  : 'Светлая, тёмная и системная тема';
+  : 'Светлая, тёмная и системная тема, цвет интерфейса';
 
 export function AppearanceChoice({title, selected, onPress, sample}: {
   title: string; selected: boolean; onPress: () => void; sample?: string;
@@ -30,7 +30,7 @@ export function AppearanceControls() {
       {themeModes.map(({id, title}) => <AppearanceChoice key={id} title={title} selected={preferences.mode === id}
         onPress={() => update({mode: id})}/>)}
     </View>
-    {Platform.OS === 'android' && <>
+    {Platform.OS === 'android' && (
       <View style={styles.switchRow}>
         <View style={{flex: 1}}>
           <Text style={[styles.label, {color: colors.text}]}>AMOLED</Text>
@@ -39,15 +39,15 @@ export function AppearanceControls() {
         <Switch accessibilityLabel="AMOLED" value={preferences.amoled} onValueChange={amoled => update({amoled})}
           trackColor={{true: colors.textUnderline}}/>
       </View>
-      <Text style={[styles.label, {color: colors.text}]}>Цвет интерфейса</Text>
-      <View style={styles.choices}>
-        <AppearanceChoice title="По умолчанию" selected={preferences.palette === 'default'} onPress={() => update({palette: 'default'})}/>
-        {supportsSystemColors && <AppearanceChoice title="Цвета системы" selected={preferences.palette === 'system'}
-          onPress={() => update({palette: 'system'})}/>}
-        {themeColors.map(color => <AppearanceChoice key={color.id} title={color.title} sample={dark ? color.dark : color.light}
-          selected={preferences.palette === color.id} onPress={() => update({palette: color.id})}/>)}
-      </View>
-    </>}
+    )}
+    <Text style={[styles.label, {color: colors.text}]}>Цвет интерфейса</Text>
+    <View style={styles.choices}>
+      <AppearanceChoice title="По умолчанию" selected={preferences.palette === 'default'} onPress={() => update({palette: 'default'})}/>
+      {supportsSystemColors && <AppearanceChoice title="Цвета системы" selected={preferences.palette === 'system'}
+        onPress={() => update({palette: 'system'})}/>}
+      {themeColors.map(color => <AppearanceChoice key={color.id} title={color.title} sample={dark ? color.dark : color.light}
+        selected={preferences.palette === color.id} onPress={() => update({palette: color.id})}/>)}
+    </View>
   </View>;
 }
 
