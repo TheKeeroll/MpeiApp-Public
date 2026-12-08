@@ -64,50 +64,80 @@ const DragoNetPromoBanner: React.FC<PromoViewport & {
       if (refreshRef.current === measure) refreshRef.current = () => undefined;
     };
   }, [measure, navigation, refreshRef, tracker]);
+  const partner = opportunity.partner;
   const onLayout = (event: LayoutChangeEvent) => {
-    const {width, height} = event.nativeEvent.layout;
-    setSize(previous => previous.width === width && previous.height === height ? previous : {width, height});
+    if (!partner) {
+      const {width, height} = event.nativeEvent.layout;
+      setSize(previous => previous.width === width && previous.height === height ? previous : {width, height});
+    }
     measure();
   };
-  const partner = opportunity.partner;
-  const artwork = partner?.artwork ?? DRAGONET_PROMO_ART;
-  const art = Image.resolveAssetSource(artwork);
+  const art = Image.resolveAssetSource(DRAGONET_PROMO_ART);
   const artFrame = getDragoNetBannerArtFrame(size.width, size.height, art?.width ?? 941, art?.height ?? 1430);
   return (
     <SeasonalExclusion ref={frameRef} onLayout={onLayout} style={{width: '94%', maxWidth: 560, alignSelf: 'center', marginTop: 12, marginBottom: 8}}>
       <TouchableOpacity
         accessibilityRole="button"
-        accessibilityLabel={partner ? [partner.title, partner.slogan, partner.leftCaption, partner.rightCaption].join('. ')
+        accessibilityLabel={partner ? [partner.title, partner.slogan, partner.leftCaption, partner.rightCaption].join('\n')
           : 'DragoNet. Чтобы был не "Чебурнет" — подключайте DragoNet! Сервисы РФ доступны без отключения VPN. От 80 рублей в месяц.'}
-        accessibilityHint={partner ? 'Открывает сайт партнёра' : 'Открывает блок DragoNet в разделе «Прочее»'}
+        accessibilityHint={partner ? 'Открывает ссылку объявления' : 'Открывает блок DragoNet в разделе «Прочее»'}
         onPress={() => {
-          if (partner) void Linking.openURL(partner.url).catch(() => Alert.alert('Не удалось открыть сайт партнёра'));
+          if (partner) void Linking.openURL(partner.url).catch(() => Alert.alert('Не удалось открыть ссылку'));
           else navigateToDragoNet(navigation);
         }}
         style={{borderRadius: 10, overflow: 'hidden', backgroundColor: colors.primary}}
       >
-        <View style={{width: '100%'}}>
-          <Image source={artwork} accessible={false} style={[StyleSheet.absoluteFill, {width: '100%', height: '100%', resizeMode: 'cover'}, artFrame]}/>
+        {partner ? <View>
+          <View style={styles.partnerHero}>
+            {partner.artwork && <Image source={partner.artwork} accessible={false} resizeMode="cover"
+              style={[StyleSheet.absoluteFill, styles.partnerArt]}/>}
+            <View style={styles.partnerHeading}>
+              <Text style={styles.partnerTitle}>{partner.title}</Text>
+              <Text style={styles.partnerSlogan}>{partner.slogan}</Text>
+            </View>
+          </View>
+          <View style={styles.partnerFooter}>
+            <Text style={styles.partnerDetails}>{partner.leftCaption}</Text>
+            <View style={styles.partnerLink}>
+              <Text style={styles.partnerLinkText}>{partner.rightCaption}</Text>
+              <MaterialIcons name="open-in-new" size={15} color={styles.partnerLinkText.color}/>
+            </View>
+          </View>
+        </View> : <View style={{width: '100%'}}>
+          <Image source={DRAGONET_PROMO_ART} accessible={false} style={[StyleSheet.absoluteFill, {width: '100%', height: '100%', resizeMode: 'cover'}, artFrame]}/>
           <View style={{paddingHorizontal: 12, paddingVertical: 10, backgroundColor: withOpacity('#09070B', 78)}}>
             <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6}}>
-              <Text style={{maxWidth: '100%', color: colors.accent, fontSize: 19, fontWeight: 'bold'}}>{partner?.title ?? 'Drago\u200BNet'}</Text>
+              <Text style={{maxWidth: '100%', color: colors.accent, fontSize: 19, fontWeight: 'bold'}}>{'Drago\u200BNet'}</Text>
               <View style={{maxWidth: 190, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 5, backgroundColor: withOpacity('#120B24', 76)}}>
-                {partner ? <Text style={{color: '#FFFFFF', fontSize: 13}}>{partner.slogan}</Text> : <DragoNetSlogan/>}
+                <DragoNetSlogan/>
               </View>
             </View>
-            {!partner && <PromoAppIconsMarquee scale={0.56}/>}
+            <PromoAppIconsMarquee scale={0.56}/>
             <View style={{marginTop: 6, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10}}>
-              <Text style={{flexGrow: 1, flexBasis: 150, color: '#FFFFFF', fontSize: 12, lineHeight: 16}}>{partner?.leftCaption ?? 'сервисы РФ доступны без отключения VPN'}</Text>
+              <Text style={{flexGrow: 1, flexBasis: 150, color: '#FFFFFF', fontSize: 12, lineHeight: 16}}>сервисы РФ доступны без отключения VPN</Text>
               <View style={{flexDirection: 'row', alignItems: 'center', gap: 4}}>
-                <Text style={{color: colors.accent, fontSize: 13, fontWeight: 'bold'}}>{partner?.rightCaption ?? 'от 80 ₽/месяц'}</Text>
+                <Text style={{color: colors.accent, fontSize: 13, fontWeight: 'bold'}}>от 80 ₽/месяц</Text>
                 <MaterialIcons name="chevron-right" size={20} color={colors.accent}/>
               </View>
             </View>
           </View>
-        </View>
+        </View>}
       </TouchableOpacity>
     </SeasonalExclusion>
   );
 };
+
+const styles = StyleSheet.create({
+  partnerHero: {minHeight: 108, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 12, backgroundColor: '#0E1C28'},
+  partnerArt: {width: '100%', height: '100%'},
+  partnerHeading: {maxWidth: '62%', gap: 5},
+  partnerTitle: {color: '#FFFFFF', fontSize: 21, lineHeight: 25, fontWeight: '800'},
+  partnerSlogan: {color: '#FFD18A', fontSize: 13, fontWeight: '600'},
+  partnerFooter: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
+    gap: 10, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#101D29'},
+  partnerDetails: {flexGrow: 1, flexBasis: 150, color: '#E1E9F0', fontSize: 12, lineHeight: 16},
+  partnerLink: {flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 5},
+  partnerLinkText: {flexShrink: 1, color: '#FFD18A', fontSize: 13, fontWeight: '700'},
+});
 
 export default DragoNetPromoBanner;

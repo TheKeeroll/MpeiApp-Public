@@ -4,7 +4,7 @@ import {useIsFocused} from '@react-navigation/native';
 import BARSAPI from '../Common/Globals';
 import {useLoyalty} from '../Loyalty/LoyaltyProvider';
 import {isDragoNetPromoAllowed} from './DragoNetPromoPolicy';
-import {dragoNetPromoService, testPartnerPromoService, type DragoNetPromoOpportunity} from './DragoNetPromoService';
+import {demoDragoNetPromoService, dragoNetPromoService, type DragoNetPromoOpportunity} from './DragoNetPromoService';
 import DragoNetPromoBanner from './DragoNetPromoBanner';
 
 type Visit = {key: string; service: typeof dragoNetPromoService; opportunity?: DragoNetPromoOpportunity};
@@ -12,7 +12,7 @@ type Visit = {key: string; service: typeof dragoNetPromoService; opportunity?: D
 // Owned by the screen, so a virtualized/remounted footer retains its decision and impression.
 export const useDragoNetPromo = (key: string, eligible: boolean) => {
   const focused = useIsFocused();
-  const service = BARSAPI.TestMode ? testPartnerPromoService : dragoNetPromoService;
+  const service = BARSAPI.TestMode ? demoDragoNetPromoService : dragoNetPromoService;
   const {effectiveContentAccess, adsRemovalUnlocked} = useLoyalty();
   const allowed = isDragoNetPromoAllowed(effectiveContentAccess, adsRemovalUnlocked);
   const currentVisit = React.useRef<Visit | undefined>(undefined);

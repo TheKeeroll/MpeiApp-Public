@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import {Animated, AppState, Linking, TouchableOpacity, View} from 'react-native';
-import {testPartnerPromo} from '../src/Vpn/PartnerPromo';
+import {Animated, AppState, Image, Linking, TouchableOpacity, View} from 'react-native';
+import {partnerPromos} from '../src/Vpn/PartnerPromo';
 import type {PromoViewport} from '../src/Vpn/DragoNetPromoBanner';
 
 const mockNavigation = {dispatch: jest.fn(), isFocused: () => true, addListener: jest.fn(() => () => undefined)};
@@ -36,16 +36,18 @@ describe('DragoNet banner native measurements', () => {
   });
   const frame = () => tree.root.findAllByType(View).find(node => node.props.style?.maxWidth === 560)!.instance;
 
-  it('renders partner copy and opens the partner URL instead of navigating to DragoNet', async () => {
+  it('renders the advertising space artwork and copy and opens Telegram', async () => {
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-    const opportunity = {selected: true, counted: false, partner: testPartnerPromo};
+    const partner = partnerPromos[0]!;
+    const opportunity = {selected: true, counted: false, partner};
     await ReactTestRenderer.act(() => {
       tree = ReactTestRenderer.create(<DragoNetPromoBanner opportunity={opportunity} viewportRef={viewportRef} refreshRef={refreshRef}/>);
     });
     const banner = tree.root.findByType(TouchableOpacity);
-    expect(banner.props.accessibilityLabel).toBe('Partner test. Partner test slogan. Partner test details. Partner test link');
+    expect(banner.props.accessibilityLabel).toBe([partner.title, partner.slogan, partner.leftCaption, partner.rightCaption].join('\n'));
+    expect(tree.root.findByType(Image).props.source).toBe(partner.artwork);
     await ReactTestRenderer.act(() => banner.props.onPress());
-    expect(open).toHaveBeenCalledWith(testPartnerPromo.url);
+    expect(open).toHaveBeenCalledWith('https://t.me/DragonSavA');
     expect(mockNavigation.dispatch).not.toHaveBeenCalled();
   });
 
