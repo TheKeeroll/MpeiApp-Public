@@ -31,7 +31,7 @@ import ReportsParser from "./Parsers/ReportsParser";
 import { Alert, DeviceEventEmitter, LayoutAnimation, Platform } from "react-native";
 import { APP_CONFIG } from "../Common/Config";
 import RecordBookParser from "./Parsers/RecordBookParser";
-import { TEST_DATA } from "./TestCurrentData";
+import { createTestData } from "./TestCurrentData";
 import { parse } from "node-html-parser";
 import { createMMKV } from "react-native-mmkv";
 import { Store } from "./Redux/Store";
@@ -908,6 +908,7 @@ export default class BARS{
   }
 
   public RetryDataSection(section: BARSDataSection): Promise<void> {
+    if (this.mTestMode && section !== 'schedule') return Promise.resolve()
     const generation = this.mSessionGeneration
     const activeFetch = this.mSectionFetches.get(section)
     if (activeFetch?.generation === generation) {
@@ -1331,8 +1332,7 @@ export default class BARS{
     let shouldStartBackgroundLoad = true
 
     try{
-      if (APP_CONFIG.TEST_MODE && Compare(APP_CONFIG.TEST_CREDS, this.mCredentials)) {
-        this.mCurrentData = TEST_DATA
+      if (this.mTestMode) {
         shouldStartBackgroundLoad = false
         return
       }
@@ -1868,27 +1868,26 @@ export default class BARS{
     let isIncorrectLoginPassword = false
     const shouldPrepareLoginForm = !this.HasSavedCredentials()
     const attempt = this.BeginLoginAttempt(creds, firstStart)
-    if(APP_CONFIG.TEST_MODE && Compare(APP_CONFIG.TEST_CREDS, creds)){
-      // Alert.alert('Info', 'Entered test mode.')
-      this.mCurrentData = require('../Common/TestData.json')
+    this.mTestMode = APP_CONFIG.TEST_MODE && Compare(APP_CONFIG.TEST_CREDS, creds)
+    if (this.mTestMode) {
+      const demo = createTestData()
+      this.mCurrentData = demo
+      this.mCurrentWeek = demo.week
+      this.mDebts = []
       attempt.hasStudentData = true
       attempt.authenticationPhase = 'STUDENT_DATA_READY'
-      this.mTestMode = true
-      console.log('Dispatching test data...')
-      this.FetchSchedule()
-      Store.dispatch(updateSkippedClasses({status: "LOADED", data: this.mCurrentData.skippedClasses!}))
-      Store.dispatch(updateRecordBook({status: "LOADED", data: this.mCurrentData.records!}))
-      Store.dispatch(updateReports({status: "LOADED", data: this.mCurrentData.reports!}))
-      Store.dispatch(updateMarkTable({status: "LOADED", data: this.mCurrentData.marks!}))
-
-      Store.dispatch(updateBooks({status: "OFFLINE", data: { books: [], library_card: 'empty' }}))
-      Store.dispatch(updateMail({status: "OFFLINE", data: { mode: 'legacy', unreadCount: '0' }}))
-      Store.dispatch(updateOrders({status: "OFFLINE", data: []}))
-      Store.dispatch(updateQuestionnaires({status: "OFFLINE", data: []}))
-      Store.dispatch(updateStipends({status: "OFFLINE", data: { stipends: [], petitions: [] }}))
-      Store.dispatch(updateTasks({status: "OFFLINE", data: []}))
-
-      console.log('Dispatched test data.')
+      Store.dispatch(updateSkippedClasses({status: 'LOADED', data: demo.skippedClasses}))
+      Store.dispatch(updateRecordBook({status: 'LOADED', data: demo.records}))
+      Store.dispatch(updateReports({status: 'LOADED', data: demo.reports}))
+      Store.dispatch(updateMarkTable({status: 'LOADED', data: demo.marks}))
+      Store.dispatch(updateBooks({status: 'LOADED', data: demo.books}))
+      Store.dispatch(updateMail({status: 'LOADED', data: demo.mail}))
+      Store.dispatch(updateOrders({status: 'LOADED', data: []}))
+      Store.dispatch(updateQuestionnaires({status: 'LOADED', data: demo.questionnaires}))
+      Store.dispatch(updateStipends({status: 'LOADED', data: demo.stipends}))
+      Store.dispatch(updateTasks({status: 'LOADED', data: demo.tasks}))
+      Store.dispatch(updateAdditionalData({status: 'LOADED', data: {finalMarkAvailabilityCounter: 0}}))
+      void this.RetryDataSection('schedule')
       return Promise.resolve('ONLINE')
     }
 
@@ -2101,12 +2100,12 @@ export default class BARS{
       if (schedule.days.length === 0 && !isVacationPeriod) {
         throw CreateBARSError('SCHEDULE_PARSER_FAIL', 'Расписание пока не опубликовано.')
       }
-      this.mStorage.set(STORAGE_KEYS.SCHEDULE, JSON.stringify(schedule))
+      if (!this.mTestMode) this.mStorage.set(STORAGE_KEYS.SCHEDULE, JSON.stringify(schedule))
       Store.dispatch(updateSchedule({status: 'LOADED', data: schedule}))
     } catch (error) {
       if (!this.IsCurrentDataGeneration(generation)) return
-      console.warn('Failed to fetch schedule; trying offline data')
-      const cached = this.mStorage.getString(STORAGE_KEYS.SCHEDULE)
+      if (!this.mTestMode) console.warn('Failed to fetch schedule; trying offline data')
+      const cached = this.mTestMode ? undefined : this.mStorage.getString(STORAGE_KEYS.SCHEDULE)
       if (cached) {
         try {
           Store.dispatch(updateSchedule({status: 'OFFLINE', data: normalizeSavedSchedule(JSON.parse(cached))}))

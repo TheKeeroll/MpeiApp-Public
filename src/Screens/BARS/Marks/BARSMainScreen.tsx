@@ -241,7 +241,8 @@ const Discipline: React.FC<{navigation: any, discipline: BARSDiscipline, academi
                                 ),
                             },
                         ]}>
-                        <Text style={[Styles.mainMarkText, {color: withOpacity(colors.text, 90)}]}>
+                        <Text numberOfLines={mainMark.includes(' ') ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.65}
+                            style={[Styles.mainMarkText, {color: withOpacity(colors.text, 90)}]}>
                             {mainMark}
                         </Text>
                     </View>

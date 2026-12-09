@@ -1,6 +1,6 @@
 import React, { Fragment, useMemo, useRef, useState } from "react";
 import { useTheme } from "react-native-paper";
-import { Alert, FlatList, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { FlatList, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { NavigationHeader } from "../CommonComponents/DrawerHeader";
 import { useSelector } from "react-redux";
 import { RootState } from "../../API/Redux/Store";
@@ -297,12 +297,6 @@ const RequestedScheduleScreen: React.FC<{navigation: any, route: any, searchQuer
         loadedQuery.current = undefined
         teacherSchedule.current = null
         setLoadingState('LOADING')
-        if(BARSAPI.TestMode){
-            setLoadingState('ERROR')
-            Alert.alert('Ошибка', 'Поиск расписания недоступен в тестовом режиме.', [{text: 'Ок', onPress: ()=> props.navigation.goBack()}])
-            return
-        }
-
         let isCancelled = false
         const controller = new AbortController()
         const progress = loadingProgressService.start(
