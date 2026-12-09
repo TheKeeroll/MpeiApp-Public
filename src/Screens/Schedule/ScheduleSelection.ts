@@ -11,3 +11,10 @@ export const getInitialScheduleIndex = (schedule: BARSSchedule | null | undefine
   const todayIndex = schedule.days.findIndex(day => day.date === today);
   return todayIndex >= 0 ? todayIndex : clampScheduleIndex(schedule.todayIndex, schedule.days.length);
 };
+
+export const getCachedScheduleIndex = (schedule: BARSSchedule, today: string): number => {
+  const sortable = (date: string) => date.split('.').reverse().join('');
+  const current = sortable(today);
+  const index = schedule.days.findIndex(day => sortable(day.date) >= current);
+  return index < 0 ? Math.max(0, schedule.days.length - 1) : index;
+};

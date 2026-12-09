@@ -24,7 +24,7 @@ const GuestScheduleScreen: React.FC<{navigation: any}> = ({navigation}) => {
         </Text>
       </View>
       <ScheduleSearchPanel
-        onSearch={(query, type) => navigation.push('scheduleMain', createScheduleSearchParams(query, type))}
+        onSearch={(query, type, favoriteId) => navigation.push('scheduleMain', createScheduleSearchParams(query, type, favoriteId))}
         onQueryChange={setNormalizedQuery}
       />
       {!normalizedQuery ? (

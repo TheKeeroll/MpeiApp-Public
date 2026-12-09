@@ -1,9 +1,10 @@
 import type {ScheduleRequestType} from '../../API/DataTypes';
-import {isScheduleRequestType} from '../../API/Parsers/ScheduleDiscoveryParser';
+import {isScheduleRequestType, isScheduleTarget} from '../../API/Parsers/ScheduleDiscoveryParser';
 
 export type ScheduleSearchParams = Readonly<{
   searchQuery: string;
   searchType?: ScheduleRequestType;
+  favoriteId?: string;
 }>;
 
 export type ScheduleStackParamList = {
@@ -11,14 +12,22 @@ export type ScheduleStackParamList = {
   scheduleMain: ScheduleSearchParams | undefined;
 };
 
-export const createScheduleSearchParams = (searchQuery: string, searchType?: ScheduleRequestType): ScheduleSearchParams => ({
+export const createScheduleSearchParams = (searchQuery: string, searchType?: ScheduleRequestType, favoriteId?: string): ScheduleSearchParams => ({
   searchQuery,
   ...(searchType ? {searchType} : {}),
+  ...(favoriteId ? {favoriteId} : {}),
 });
 
 export const getScheduleSearchType = (params: unknown): ScheduleRequestType | undefined => {
   const value = typeof params === 'object' && params !== null ? (params as ScheduleSearchParams).searchType : undefined;
   return isScheduleRequestType(value) ? value : undefined;
+};
+
+export const getFavoriteScheduleId = (params: unknown): string | undefined => {
+  if (!params || typeof params !== 'object') return undefined;
+  const {searchType, favoriteId} = params as ScheduleSearchParams;
+  const target = {type: searchType, id: favoriteId};
+  return isScheduleTarget(target) ? target.id : undefined;
 };
 
 /**

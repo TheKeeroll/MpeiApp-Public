@@ -44,6 +44,7 @@ import {AppearancePanel} from './AppearanceControls';
 import {availableAppIcons} from './IconAppearance';
 import {useStoreReviewRequest} from '../../Reviews/StoreReview';
 import {SeasonalEffectsPanel} from './SeasonalEffectsPanel';
+import {OfflineCachePanel} from './OfflineCachePanel';
 
 const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
@@ -71,6 +72,7 @@ const SettingsScreen: React.FC<{navigation: any, route: any}> = (props) => {
                     <ListSeparator title={'Настройки'}/>
                     <AutomaticQuestionnairesSwitch/>
                     <AdPrivacySettingsButton/>
+                    <OfflineCachePanel/>
                     <ListSeparator title={'Оформление'}/>
                     <AppearancePanel unlocked={canUseLightTheme} onLockedPress={() => openCustomization(getLoyaltyCatalogItem('light-theme'))}/>
                     <SeasonalEffectsPanel onLockedPress={openCustomization}/>

@@ -6,6 +6,11 @@ export const SCHEDULE_REQUEST_TYPES: readonly ScheduleRequestType[] = ['group', 
 export const isScheduleRequestType = (value: unknown): value is ScheduleRequestType => (
   SCHEDULE_REQUEST_TYPES.includes(value as ScheduleRequestType)
 );
+export const isScheduleTarget = (value: unknown): value is ScheduleTarget => {
+  if (!value || typeof value !== 'object') return false;
+  const {id, type} = value as Partial<ScheduleTarget>;
+  return isScheduleRequestType(type) && typeof id === 'string' && /^[1-9]\d*$/.test(id);
+};
 export const normalizeScheduleQuery = (value: string): string => value.trim();
 export const isValidScheduleQuery = (value: string): boolean => normalizeScheduleQuery(value).length >= 3;
 const comparable = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');

@@ -10,7 +10,7 @@ import {compactScheduleName, SCHEDULE_LIST_LIMIT, type SavedSchedule} from '../.
 import {useScheduleSearchLibrary} from '../../Schedule/useScheduleSearchLibrary';
 
 type ScheduleSearchPanelProps = {
-  onSearch: (query: string, type?: ScheduleRequestType) => void;
+  onSearch: (query: string, type?: ScheduleRequestType, favoriteId?: string) => void;
   onQueryChange?: (normalizedQuery: string) => void;
 };
 
@@ -33,10 +33,10 @@ const ScheduleSearchPanel: React.FC<ScheduleSearchPanelProps> = ({onSearch, onQu
     return () => animation.stop();
   }, [formOpacity, isExpanded]);
 
-  const submitQuery = (value: string, type?: ScheduleRequestType) => {
+  const submitQuery = (value: string, type?: ScheduleRequestType, favoriteId?: string) => {
     if (submitted.current || !isValidScheduleQuery(value)) return;
     submitted.current = true;
-    onSearch(value.trim(), type);
+    onSearch(value.trim(), type, favoriteId);
     setQuery('');
     onQueryChange?.('');
     setIsExpanded(false);
@@ -58,7 +58,7 @@ const ScheduleSearchPanel: React.FC<ScheduleSearchPanelProps> = ({onSearch, onQu
           style={{textAlign: 'center', color: withOpacity(colors.text, 50), padding: 10}}>—</Text>}
         {items.map(entry => (
           <View key={`${entry.type}:${entry.id}`} style={{flexDirection: 'row', alignItems: 'center', marginBottom: 5, borderRadius: 6, backgroundColor: colors.background}}>
-            <TouchableOpacity onPress={() => submitQuery(entry.name, entry.type)} accessibilityRole="button"
+            <TouchableOpacity onPress={() => submitQuery(entry.name, entry.type, favorite ? entry.id : undefined)} accessibilityRole="button"
               accessibilityLabel={`Найти расписание: ${entry.name}`} style={{flex: 1, minWidth: 0, minHeight: 42, paddingVertical: 6, paddingHorizontal: 6, justifyContent: 'center'}}>
               <Text style={{fontSize: 13, color: colors.textUnderline}}>{compactScheduleName(entry)}</Text>
             </TouchableOpacity>
