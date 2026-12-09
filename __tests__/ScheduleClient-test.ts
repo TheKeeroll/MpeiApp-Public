@@ -84,6 +84,14 @@ test('saved entry type is preserved even when a room name lacks three consecutiv
   expect((await start('Д-40а', fetcher, {type: 'auditorium'})).scheduleTarget?.type).toBe('auditorium');
   expect(String(fetcher.mock.calls[0]![0])).toContain('type=auditorium');
 });
+test('a known favorite requests the exact ID without repeating directory lookup', async () => {
+  const target = {type: 'auditorium', id: '1039'} as const;
+  const fetcher = fetcherFor(() => lessons);
+  const favorite = await start('К-202', fetcher, {target});
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(new URL(String(fetcher.mock.calls[0]![0])).pathname).toBe('/api/schedule/auditorium/1039');
+  expect(favorite).toMatchObject({scheduleTarget: target, scheduleName: 'К-202', requestedPeriod: {start: '14.11.2026'}});
+});
 test.each(['http', 'html', 'json', 'schema', 'network'])('a %s failure is an error, never permission to silently pick another group', async failure => {
   const fetcher = jest.fn(async () => {
     if (failure === 'network') throw new Error('offline');

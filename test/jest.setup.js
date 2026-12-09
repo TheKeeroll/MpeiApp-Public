@@ -4,10 +4,15 @@ jest.mock('react-native-mmkv', () => ({
     return {
       getString: key => values.get(key),
       set: (key, value) => values.set(key, value),
+      getAllKeys: () => [...values.keys()],
       remove: key => values.delete(key),
       clearAll: () => values.clear(),
     };
   }),
+}));
+
+jest.mock('react-native-fs', () => ({
+  getFSInfo: jest.fn(async () => ({totalSpace: 100_000, freeSpace: 50_000})),
 }));
 
 jest.mock('react-native-change-icon', () => ({

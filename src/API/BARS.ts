@@ -5,7 +5,7 @@ import {
   BARSDiscipline,
   BARSMarks,
   BARSSchedule,
-  ScheduleRequestType,
+  ScheduleRequestType, ScheduleTarget,
   BARSScheduleCell,
   BARSScheduleLesson,
   BARSStudentInfo, OWAMail,
@@ -86,6 +86,8 @@ import {
   LOADING_PROGRESS_KEYS,
   type BARSDataSection,
 } from "../Loading/LoadingProgressKeys";
+
+type RequestedScheduleOptions = {signal?: AbortSignal; type?: ScheduleRequestType; target?: ScheduleTarget};
 
 export type LoginState =
   | 'LOGGED_IN'
@@ -2052,7 +2054,7 @@ export default class BARS{
 
   // OSS was rechecked on 13.11.2026: directory entries exist, but all tested
   // schedules (2024-2026) were empty. Keep it disabled until fresh lessons are verified.
-  private async RequestPublicSchedule(query: string, personal: boolean, options: {signal?: AbortSignal; type?: ScheduleRequestType} = {}): Promise<BARSSchedule> {
+  private async RequestPublicSchedule(query: string, personal: boolean, options: RequestedScheduleOptions = {}): Promise<BARSSchedule> {
     const controller = new AbortController()
     const generation = this.mSessionGeneration
     const cancel = () => controller.abort()
@@ -2060,7 +2062,7 @@ export default class BARS{
     options.signal?.addEventListener('abort', cancel, {once: true})
     this.mScheduleRequests.add(controller)
     try {
-      const result = await searchSchedule({query, personal, type: options.type,
+      const result = await searchSchedule({query, personal, type: options.type, target: options.target,
         browserProfile: this.GetBARSBrowserProfile(), signal: controller.signal})
       if (generation !== this.mSessionGeneration || controller.signal.aborted) throw new ScheduleRequestError('cancelled')
       return result
@@ -2070,7 +2072,7 @@ export default class BARS{
     }
   }
 
-  public async FetchRequestedSchedule(query: string, options: {signal?: AbortSignal; type?: ScheduleRequestType} = {}): Promise<BARSSchedule> {
+  public async FetchRequestedSchedule(query: string, options: RequestedScheduleOptions = {}): Promise<BARSSchedule> {
     try {
       return await this.RequestPublicSchedule(query, false, options)
     } catch (error) {

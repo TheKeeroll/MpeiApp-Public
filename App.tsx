@@ -32,6 +32,7 @@ import {SeasonalEffectsProvider} from './src/Seasonal/SeasonalEffectsPreferences
 import {SeasonalExclusionProvider} from './src/Seasonal/SeasonalExclusion';
 import {SeasonalOverlay} from './src/Seasonal/SeasonalOverlay';
 import {activeSeasonalRoute, canShowSeasonalEffectsOnRoute, type SeasonalRoute} from './src/Seasonal/SeasonalRoutes';
+import {useFavoriteScheduleStorageMonitor} from './src/Schedule/useScheduleSearchLibrary';
 
 function AppSeasonalOverlay({login, route, legacyMail}: {login: LoginState; route: SeasonalRoute; legacyMail: boolean}) {
   const mail = useMailSession();
@@ -49,6 +50,7 @@ const App: React.FC<{activeRoute: SeasonalRoute}> = ({activeRoute}) =>{
     (state.Mail.status === 'LOADED' || BARSAPI.TestMode) && state.Mail.data?.mode === 'legacy');
   useIOSScheduleWidgetSync(loggedIn);
   useAndroidScheduleWidgetSync(loggedIn);
+  useFavoriteScheduleStorageMonitor();
   React.useEffect(() => {
     const subscription = DeviceEventEmitter.addListener('LoginState', (state: LoginState)=>{
       setLoggedIn(state)

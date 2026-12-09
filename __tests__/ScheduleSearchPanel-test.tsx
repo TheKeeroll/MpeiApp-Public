@@ -34,7 +34,7 @@ test('button and keyboard share the trimmed three-character guard', async () => 
   expect(submit().props.disabled).toBe(false);
   const submitFromKeyboard = tree.root.findByType(TextInput).props.onSubmitEditing;
   await act(() => { submitFromKeyboard(); submitFromKeyboard(); });
-  expect(onSearch).toHaveBeenCalledWith('К-2', undefined);
+  expect(onSearch).toHaveBeenCalledWith('К-2', undefined, undefined);
   expect(onSearch).toHaveBeenCalledTimes(1);
   expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
 });
@@ -48,7 +48,13 @@ test('compact teacher label submits full name/type; group and auditorium names a
   const texts = tree.root.findAllByType(Text).map(node => node.props.children);
   expect(texts).toEqual(expect.arrayContaining(['Подкопаева В.', 'ИЭоз-31м-25', 'НТБ-300']));
   await act(() => button(`Найти расписание: ${teacher.name}`).props.onPress());
-  expect(onSearch).toHaveBeenCalledWith(teacher.name, 'person');
+  expect(onSearch).toHaveBeenCalledWith(teacher.name, 'person', undefined);
+});
+test('opening a favorite submits its exact schedule ID', async () => {
+  await act(() => mockLibrary.addFavorite(teacher));
+  await expand();
+  await act(() => button(`Найти расписание: ${teacher.name}`).props.onPress());
+  expect(onSearch).toHaveBeenCalledWith(teacher.name, teacher.type, teacher.id);
 });
 test('add/delete are independent actions; adding disappears at five and reappears after deleting a favorite', async () => {
   await act(() => mockLibrary.remember(teacher)); await expand();
@@ -77,7 +83,7 @@ test('expanding/submitting keeps the native list hierarchy still and stops the l
     expect(layout).not.toHaveBeenCalled();
     await act(() => tree.root.findByType(TextInput).props.onChangeText('  A-01  '));
     await act(() => tree.root.findAllByType(TouchableOpacity)[1]!.props.onPress());
-    expect(onSearch).toHaveBeenCalledWith('A-01', undefined);
+    expect(onSearch).toHaveBeenCalledWith('A-01', undefined, undefined);
     expect(stop).toHaveBeenCalledTimes(1);
     expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
     expect(layout).not.toHaveBeenCalled();

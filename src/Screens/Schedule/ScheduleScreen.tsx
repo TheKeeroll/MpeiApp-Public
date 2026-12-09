@@ -1,6 +1,7 @@
 import React, { Fragment, useMemo, useRef, useState } from "react";
 import { useTheme } from "react-native-paper";
 import { FlatList, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import NetInfo from '@react-native-community/netinfo';
 import { NavigationHeader } from "../CommonComponents/DrawerHeader";
 import { useSelector } from "react-redux";
 import { RootState } from "../../API/Redux/Store";
@@ -16,16 +17,18 @@ import {useDeferredInlineAd} from "../../Ads/useDeferredInlineAd";
 import {YANDEX_INLINE_AD_PLACEMENTS} from "../../Ads/AdPlacements";
 import {useLoyalty} from "../../Loyalty/LoyaltyProvider";
 import ScheduleSearchPanel from "./ScheduleSearchPanel";
-import {createScheduleSearchParams, getScheduleSearchQuery, getScheduleSearchType} from "./ScheduleNavigation";
+import {createScheduleSearchParams, getFavoriteScheduleId, getScheduleSearchQuery, getScheduleSearchType} from "./ScheduleNavigation";
 import {loadingProgressService} from "../../Loading/LoadingProgressService";
 import {LOADING_PROGRESS_KEYS} from "../../Loading/LoadingProgressKeys";
 import {getMoscowDate, isNonTodayScheduleDate, useMoscowDate} from '../../Common/MoscowDate';
 import {useDragoNetPromo} from '../../Vpn/useDragoNetPromo';
-import {clampScheduleIndex, getInitialScheduleIndex} from './ScheduleSelection';
+import {clampScheduleIndex, getCachedScheduleIndex, getInitialScheduleIndex} from './ScheduleSelection';
 
 import {useIsFocused} from '@react-navigation/native';
 import {isValidScheduleQuery} from '../../API/Parsers/ScheduleDiscoveryParser';
-import {getScheduleSearchLibrary} from '../../Schedule/useScheduleSearchLibrary';
+import {getFavoriteScheduleCache, getScheduleSearchLibrary} from '../../Schedule/useScheduleSearchLibrary';
+import type {CachedFavoriteSchedule} from '../../Schedule/FavoriteScheduleCache';
+import {ScheduleRequestError} from '../../API/ScheduleClient';
 
 const DateCell: React.FC<{
     item: BARSScheduleCell,
@@ -34,12 +37,14 @@ const DateCell: React.FC<{
     onPress: (index: number) => void,
     cellWidth: number,
     cellHeight: number,
+    today?: string,
 }> = (props) =>{
     const isSelected = props.index == props.selectedIndex
     // console.log("initialDateString = " + props.item.date)
     // let dateYear = props.item.date.split('.')[2]
     let date = moment(props.item.date, 'DD.MM.YYYY', true).toDate()
-    const {isEmpty, isToday} = props.item
+    const {isEmpty} = props.item
+    const isToday = props.today ? props.item.date === props.today : props.item.isToday
     const {colors} = useTheme<CustomTheme>()
 
     let dayNameOfTheWeek = '?'
@@ -108,7 +113,8 @@ const DateSelector: React.FC<{
     days: BARSScheduleCell[],
     selectedIndex: number,
     initScrollIndex: number,
-    onDateSelect: (index: number) => void
+    onDateSelect: (index: number) => void,
+    today?: string,
 }> = (props) => {
     const {width, fontScale} = useWindowDimensions();
     const initialIndex = useRef(props.initScrollIndex);
@@ -136,6 +142,7 @@ const DateSelector: React.FC<{
                 onPress={props.onDateSelect}
                 cellWidth={CELL_WIDTH}
                 cellHeight={selectorHeight}
+                today={props.today}
               />
             }
             horizontal
@@ -270,74 +277,116 @@ const LessonCell: React.FC<{navigation: any, route: any, item: BARSScheduleLesso
     )
 }
 
-const RequestedScheduleScreen: React.FC<{navigation: any, route: any, searchQuery: string, searchType?: ScheduleRequestType}> = (props) => {
+const RequestedScheduleScreen: React.FC<{
+    navigation: any, route: any, searchQuery: string, searchType?: ScheduleRequestType, favoriteId?: string,
+}> = (props) => {
     const {colors} = useTheme<CustomTheme>()
     const {recordSuccessfulFeatureUse} = useLoyalty()
     const isFocused = useIsFocused()
-    const queryKey = `${props.searchType ?? ''}:${props.searchQuery}`
+    const {searchQuery, searchType, favoriteId} = props
+    const target = useMemo(() => searchType && favoriteId ? {type: searchType, id: favoriteId} : undefined, [searchType, favoriteId])
+    const queryKey = `${searchType ?? ''}:${favoriteId ?? ''}:${searchQuery}`
     const [requestRevision, retry] = useState(0)
     const [errorMessage, setErrorMessage] = useState('Не удалось загрузить расписание.')
     const teacherSchedule = useRef<BARSSchedule | null>(null)
+    const offlineCopy = useRef<CachedFavoriteSchedule | undefined>(undefined)
     const [loadingState, setLoadingState] = useState<'LOADING' | 'OK' | 'ERROR'>('LOADING')
-    const [selectedDate, setSelectedDate] = useState(0)
+    const [selectedDate, setSelectedDate] = useState<number | undefined>(undefined)
     const moscowToday = useMoscowDate()
     const loadedQuery = useRef<string | undefined>(undefined)
+    const retryRequest = () => {
+        loadedQuery.current = undefined
+        retry(value => value + 1)
+    }
     const [resultRevision, setResultRevision] = useState(0)
-    const promoDay = teacherSchedule.current?.days[selectedDate]
+    const initialDate = offlineCopy.current ? getCachedScheduleIndex(offlineCopy.current.schedule, moscowToday) : 0
+    const promoDay = teacherSchedule.current?.days[selectedDate ?? initialDate]
     const promo = useDragoNetPromo(`requested:${props.searchQuery}:${resultRevision}:${promoDay?.date ?? ''}`,
         loadingState === 'OK' && loadedQuery.current === queryKey && isNonTodayScheduleDate(promoDay?.date, moscowToday))
 
     React.useEffect(() => {
-        if (!isFocused || loadedQuery.current === queryKey) return
-        if (!isValidScheduleQuery(props.searchQuery)) {
+        if (!isFocused) return
+        if (!isValidScheduleQuery(searchQuery)) {
             setErrorMessage('Для поиска расписания введите не менее 3 символов.')
             setLoadingState('ERROR')
             return
         }
+        const library = getScheduleSearchLibrary()
+        const cache = getFavoriteScheduleCache()
+        const missingCopyMessage = () => cache.getSnapshot().enabled
+            ? 'Сохранённой копии пока нет. Откройте расписание с подключением к интернету.'
+            : 'Кэширование избранных расписаний выключено. Сейчас для открытия нужна сеть.'
+        if (loadedQuery.current === queryKey) {
+            if (offlineCopy.current && target && !library.readFavorite(target)) {
+                offlineCopy.current = undefined
+                teacherSchedule.current = null
+                setErrorMessage(missingCopyMessage())
+                setLoadingState('ERROR')
+            }
+            return
+        }
         loadedQuery.current = undefined
         teacherSchedule.current = null
+        offlineCopy.current = undefined
         setLoadingState('LOADING')
-        let isCancelled = false
         const controller = new AbortController()
+        const writeVersion = cache.getWriteVersion()
         const progress = loadingProgressService.start(
             LOADING_PROGRESS_KEYS.scheduleSearch,
             'Поиск расписания...',
         )
-        const timer = setTimeout(() => {
-            loadingProgressService.advance(progress, 'Загрузка занятий...')
-            BARSAPI.FetchRequestedSchedule(props.searchQuery, {signal: controller.signal, type: props.searchType}).then((result)=>{
-                if(isCancelled){
-                    return
+        const showSchedule = (schedule: BARSSchedule, copy?: CachedFavoriteSchedule) => {
+            teacherSchedule.current = schedule
+            loadedQuery.current = queryKey
+            offlineCopy.current = copy
+            setResultRevision(previous => previous + 1)
+            setSelectedDate(copy ? undefined : getInitialScheduleIndex(schedule, getMoscowDate()))
+            loadingProgressService.complete(progress)
+            setLoadingState('OK')
+        }
+        const showOfflineCopy = () => {
+            const copy = target && library.readFavorite(target)
+            if (!copy) return false
+            showSchedule(copy.schedule, copy)
+            return true
+        }
+        const showError = (message: string) => {
+            loadingProgressService.fail(progress)
+            setErrorMessage(message)
+            setLoadingState('ERROR')
+        }
+        const load = async () => {
+            try {
+                if (target) {
+                    const network = await NetInfo.fetch().catch(() => undefined)
+                    if (controller.signal.aborted) return
+                    if (network?.isConnected === false) {
+                        if (!showOfflineCopy()) showError(missingCopyMessage())
+                        return
+                    }
                 }
-
-                teacherSchedule.current = result
-                loadedQuery.current = queryKey
+                loadingProgressService.advance(progress, 'Загрузка занятий...')
+                const result = await BARSAPI.FetchRequestedSchedule(searchQuery, {signal: controller.signal, type: searchType, target})
+                if (controller.signal.aborted) return
                 if (result.scheduleName && result.scheduleTarget) {
-                    getScheduleSearchLibrary().remember({...result.scheduleTarget, name: result.scheduleName})
+                    library.remember({...result.scheduleTarget, name: result.scheduleName}, result, writeVersion)
                 }
-                setResultRevision(previous => previous + 1)
-                setSelectedDate(getInitialScheduleIndex(result, getMoscowDate()))
                 recordSuccessfulFeatureUse('scheduleSearch')
-                loadingProgressService.complete(progress)
-                setLoadingState('OK')
-            }, (e: any)=>{
-                if(isCancelled){
-                    return
-                }
-
-                setErrorMessage(isBARSError(e) || e instanceof Error ? e.message : 'Не удалось загрузить расписание. Попробуйте ещё раз.')
-                loadingProgressService.fail(progress)
-                setLoadingState('ERROR')
-            })
-        }, 200)
+                showSchedule(result)
+            } catch (error) {
+                if (controller.signal.aborted || (error instanceof ScheduleRequestError && error.kind === 'cancelled')) return
+                if (!showOfflineCopy()) showError(isBARSError(error) || error instanceof Error
+                    ? error.message : 'Не удалось загрузить расписание. Попробуйте ещё раз.')
+            }
+        }
+        const timer = setTimeout(() => void load(), target ? 0 : 200)
 
         return () => {
-            isCancelled = true
             controller.abort()
             loadingProgressService.clear(progress)
             clearTimeout(timer)
         }
-    }, [props.navigation, props.searchQuery, props.searchType, queryKey, isFocused, requestRevision, recordSuccessfulFeatureUse])
+    }, [searchQuery, searchType, target, queryKey, isFocused, requestRevision, recordSuccessfulFeatureUse])
 
     if(loadingState === 'LOADING' || (loadingState === 'OK' && loadedQuery.current !== queryKey)){
         return <LoadingScreen progressKey={LOADING_PROGRESS_KEYS.scheduleSearch} fallbackLabel={'Поиск расписания...'}/>
@@ -349,7 +398,7 @@ const RequestedScheduleScreen: React.FC<{navigation: any, route: any, searchQuer
             <View style={{flex: 1, padding: 20, alignItems: 'center', justifyContent: 'center'}}>
                 <Text style={{color: colors.text, textAlign: 'center', fontSize: 17}}>{errorMessage}</Text>
                 {isValidScheduleQuery(props.searchQuery) && <TouchableOpacity accessibilityRole="button"
-                    onPress={() => retry(value => value + 1)} style={{padding: 14, marginTop: 12, borderRadius: 10, backgroundColor: colors.surface}}>
+                    onPress={retryRequest} style={{padding: 14, marginTop: 12, borderRadius: 10, backgroundColor: colors.surface}}>
                     <Text style={{color: colors.textUnderline}}>Попробовать снова</Text>
                 </TouchableOpacity>}
             </View>
@@ -357,10 +406,23 @@ const RequestedScheduleScreen: React.FC<{navigation: any, route: any, searchQuer
     }
 
     const requestedSchedule = teacherSchedule.current
+    const copy = offlineCopy.current
+    const period = copy?.schedule.requestedPeriod
+    const savedNotice = copy && <View style={{width: '90%', maxWidth: 620, backgroundColor: colors.primary,
+        borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginTop: 8, gap: 3}}>
+        <Text style={{color: colors.text, fontWeight: '700'}}>Сохранённое расписание</Text>
+        <Text style={{color: colors.text}}>Обновлено {moment(copy.updatedAt).format('DD.MM.YYYY HH:mm')}</Text>
+        {period && <Text style={{color: colors.text}}>Период {period.start} — {period.end}</Text>}
+        <TouchableOpacity accessibilityRole="button" onPress={retryRequest}
+            style={{minHeight: 34, justifyContent: 'center', alignSelf: 'flex-start'}}>
+            <Text style={{color: colors.textUnderline, fontWeight: '600'}}>Обновить расписание</Text>
+        </TouchableOpacity>
+    </View>
     if(requestedSchedule.days.length === 0){
         return (
             <View style={{alignItems: 'center', justifyContent: 'center', flex: 1, backgroundColor: colors.background}}>
                 <NavigationHeader backable {...props} title={requestedSchedule.scheduleName || props.searchQuery}/>
+                {savedNotice}
                 <View style={{flex: 1, width: '90%', alignItems: 'center', justifyContent: 'center'}}>
                     <Text style={{fontSize: 18, textAlign: 'center', color: withOpacity(colors.text, 75)}}>
                         В выбранном диапазоне занятий пока нет.
@@ -370,18 +432,20 @@ const RequestedScheduleScreen: React.FC<{navigation: any, route: any, searchQuer
         )
     }
 
-    const safeSelectedDate = clampScheduleIndex(selectedDate, requestedSchedule.days.length)
+    const safeSelectedDate = clampScheduleIndex(selectedDate ?? initialDate, requestedSchedule.days.length)
     const selectedDay = requestedSchedule.days[safeSelectedDate]
     const isToday = selectedDay?.date === moscowToday
 
     return (
         <View collapsable={false} style={{alignItems: 'center', justifyContent: 'center', flex: 1, backgroundColor: colors.background}}>
             <NavigationHeader backable {...props} title={requestedSchedule.scheduleName || props.searchQuery}/>
+            {savedNotice}
             <DateSelector
                 days={requestedSchedule.days}
                 selectedIndex={safeSelectedDate}
                 onDateSelect={setSelectedDate}
                 initScrollIndex={Math.max(0, safeSelectedDate - 2)}
+                today={moscowToday}
             />
             <View ref={promo.viewportRef} collapsable={false} onLayout={promo.refreshVisibility} style={{flex: 1, width: '100%', marginTop: 10}}>
             {selectedDay ?
@@ -428,8 +492,8 @@ const PersonalScheduleScreen: React.FC<{navigation: any, route: any}> = (props) 
         promo.viewportRef.current = view
         inlineAd.viewportRef.current = view
     }, [promo.viewportRef, inlineAd.viewportRef])
-    const openRequestedSchedule = (query: string, type?: ScheduleRequestType) => {
-        props.navigation.push('scheduleMain', createScheduleSearchParams(query, type))
+    const openRequestedSchedule = (query: string, type?: ScheduleRequestType, favoriteId?: string) => {
+        props.navigation.push('scheduleMain', createScheduleSearchParams(query, type, favoriteId))
     }
 
     React.useEffect(() => {
@@ -541,7 +605,8 @@ const PersonalScheduleScreen: React.FC<{navigation: any, route: any}> = (props) 
 const ScheduleScreen: React.FC<{navigation: any, route: any}> = (props) => {
     const searchQuery = getScheduleSearchQuery(props.route?.params)
     return searchQuery
-        ? <RequestedScheduleScreen {...props} searchQuery={searchQuery} searchType={getScheduleSearchType(props.route?.params)}/>
+        ? <RequestedScheduleScreen {...props} searchQuery={searchQuery} searchType={getScheduleSearchType(props.route?.params)}
+            favoriteId={getFavoriteScheduleId(props.route?.params)}/>
         : <PersonalScheduleScreen {...props}/>
 }
 

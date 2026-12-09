@@ -1,10 +1,10 @@
 import moment from 'moment';
-import type {BARSSchedule, ScheduleRequestType} from './DataTypes';
+import type {BARSSchedule, ScheduleRequestType, ScheduleTarget} from './DataTypes';
 import type {BARSBrowserProfile} from '../Common/Constants';
 import {getMoscowDate} from '../Common/MoscowDate';
 import {CalculateRange, DealWithMeal, ParseTsMPEISchedule} from './Parsers/ScheduleParser';
 import {
-  classifyScheduleQuery, isValidScheduleQuery, normalizeScheduleQuery,
+  classifyScheduleQuery, isScheduleTarget, isValidScheduleQuery, normalizeScheduleQuery,
   parseScheduleDiscovery, rankScheduleCandidates, SCHEDULE_REQUEST_TYPES, type ScheduleCandidate,
 } from './Parsers/ScheduleDiscoveryParser';
 
@@ -30,6 +30,7 @@ type Options = {
   query: string;
   browserProfile: BARSBrowserProfile;
   type?: ScheduleRequestType;
+  target?: ScheduleTarget;
   signal?: AbortSignal;
   personal?: boolean;
   now?: Date;
@@ -39,7 +40,9 @@ type Options = {
 /** Public timetable requests never pass through the authenticated BARS transport. */
 export const searchSchedule = async (options: Options): Promise<BARSSchedule> => {
   const query = normalizeScheduleQuery(options.query);
-  if (!isValidScheduleQuery(query)) throw new ScheduleRequestError('invalid-query');
+  if (!isValidScheduleQuery(query) || (options.target && !isScheduleTarget(options.target))) {
+    throw new ScheduleRequestError('invalid-query');
+  }
   const operation = new AbortController();
   let deadlineExpired = false;
   const cancel = () => operation.abort();
@@ -94,7 +97,21 @@ export const searchSchedule = async (options: Options): Promise<BARSSchedule> =>
     }
   };
 
+  const loadCandidate = async ({type, id, label}: ScheduleCandidate): Promise<BARSSchedule> => {
+    const start = options.personal ? moment(range[0]) : today;
+    const end = moment(range[1]);
+    const rows = await request(`/api/schedule/${type}/${encodeURIComponent(id)}?start=${start.format('YYYY.MM.DD')}&finish=${end.format('YYYY.MM.DD')}&lng=1`);
+    let schedule: BARSSchedule;
+    try { schedule = ParseTsMPEISchedule(rows, today.format('DD.MM.YYYY')); }
+    catch { throw new ScheduleRequestError('invalid-response'); }
+    schedule.scheduleName = label;
+    schedule.scheduleTarget = {id, type};
+    schedule.requestedPeriod = {start: start.format('DD.MM.YYYY'), end: end.format('DD.MM.YYYY')};
+    return DealWithMeal(schedule);
+  };
+
   try {
+    if (options.target && !options.personal) return await loadCandidate({...options.target, label: query});
     const initial = options.personal ? 'group' : options.type ?? classifyScheduleQuery(query);
     const fallback = !options.personal && query.length < 5;
     const types = [initial, ...(fallback ? SCHEDULE_REQUEST_TYPES.filter(type => type !== initial) : [])]
@@ -107,17 +124,8 @@ export const searchSchedule = async (options: Options): Promise<BARSSchedule> =>
         candidates = rankScheduleCandidates(parseScheduleDiscovery(directory, type), query, today.year(), options.personal);
       } catch { throw new ScheduleRequestError('invalid-response'); }
       for (const candidate of candidates.slice(0, fallback ? 3 : 1)) {
-        const start = options.personal ? moment(range[0]) : today;
-        const end = moment(range[1]);
-        const rows = await request(`/api/schedule/${type}/${encodeURIComponent(candidate.id)}?start=${start.format('YYYY.MM.DD')}&finish=${end.format('YYYY.MM.DD')}&lng=1`);
-        let schedule: BARSSchedule;
-        try { schedule = ParseTsMPEISchedule(rows, today.format('DD.MM.YYYY')); }
-        catch { throw new ScheduleRequestError('invalid-response'); }
-        const hasLessons = schedule.days.some(day => day.lessons.length > 0);
-        schedule.scheduleName = candidate.label;
-        schedule.scheduleTarget = {id: candidate.id, type: candidate.type};
-        if (options.personal) schedule.requestedPeriod = {start: start.format('DD.MM.YYYY'), end: end.format('DD.MM.YYYY')};
-        if (hasLessons) return DealWithMeal(schedule);
+        const schedule = await loadCandidate(candidate);
+        if (schedule.days.some(day => day.lessons.length > 0)) return schedule;
         firstEmpty ??= schedule;
       }
     }
