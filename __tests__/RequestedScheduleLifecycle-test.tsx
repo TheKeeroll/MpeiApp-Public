@@ -2,6 +2,7 @@ import React from 'react';
 import Renderer, {act} from 'react-test-renderer';
 import type {BARSSchedule} from '../src/API/DataTypes';
 let mockFocused = true;
+let mockTestMode = false;
 const mockFetch = jest.fn();
 const mockRecord = jest.fn();
 const mockRemember = jest.fn();
@@ -12,7 +13,7 @@ jest.mock('../src/Themes/Themes', () => ({withOpacity: (value: string) => value}
 jest.mock('../src/Screens/CommonComponents/DrawerHeader', () => ({NavigationHeader: () => null}));
 jest.mock('../src/Screens/LoadingScreen/LoadingScreen', () => () => null);
 jest.mock('../src/Screens/Schedule/ScheduleSearchPanel', () => () => null);
-jest.mock('../src/Common/Globals', () => ({__esModule: true, default: {TestMode: false, FetchRequestedSchedule: (...args: unknown[]) => mockFetch(...args)}}));
+jest.mock('../src/Common/Globals', () => ({__esModule: true, default: {get TestMode() {return mockTestMode;}, FetchRequestedSchedule: (...args: unknown[]) => mockFetch(...args)}}));
 jest.mock('../src/Loyalty/LoyaltyProvider', () => ({useLoyalty: () => ({recordSuccessfulFeatureUse: mockRecord})}));
 jest.mock('../src/Schedule/useScheduleSearchLibrary', () => ({getScheduleSearchLibrary: () => ({remember: mockRemember})}));
 jest.mock('../src/Vpn/useDragoNetPromo', () => ({useDragoNetPromo: () => ({viewportRef: require('react').createRef(), refreshVisibility: jest.fn(), banner: null})}));
@@ -34,7 +35,7 @@ const render = async (query: string) => {
   });
   await act(async () => { await jest.advanceTimersByTimeAsync(200); });
 };
-beforeEach(() => {jest.useFakeTimers(); jest.clearAllMocks(); mockFocused = true; tree = undefined!;});
+beforeEach(() => {jest.useFakeTimers(); jest.clearAllMocks(); mockFocused = true; mockTestMode = false; tree = undefined!;});
 afterEach(async () => {if (tree) await act(() => tree.unmount()); jest.useRealTimers();});
 test('new query cancels previous HTTP and late results cannot overwrite history or charge a use', async () => {
   const first = deferred(); const second = deferred();
@@ -71,4 +72,12 @@ test('invalid routes and request failures do not record a search', async () => {
   mockFetch.mockRejectedValueOnce(new Error('Сервер недоступен'));
   await render('К-202');
   expect(mockRecord).not.toHaveBeenCalled(); expect(mockRemember).not.toHaveBeenCalled();
+});
+test('the demo account can open another timetable and retain it in search history', async () => {
+  mockTestMode = true;
+  mockFetch.mockResolvedValueOnce(result('ЭР-17-26', '26'));
+  await render('ЭР-17-26');
+  expect(mockFetch).toHaveBeenCalledWith('ЭР-17-26', expect.objectContaining({signal: expect.anything()}));
+  expect(mockRemember).toHaveBeenCalledWith({id: '26', type: 'group', name: 'ЭР-17-26'});
+  expect(navigation.goBack).not.toHaveBeenCalled();
 });

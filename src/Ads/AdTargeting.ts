@@ -1,18 +1,9 @@
 import {Gender, Location, type AdTargetingParams} from 'yandex-mobile-ads';
 import BARSAPI from '../Common/Globals';
 import {isValidMapCoordinates, type MapCoordinates} from '../Common/MapRegion';
+import {FEMALE_FIRST_NAMES} from '../Common/StudentNames';
 
 const DEFAULT_AGE = 19;
-
-const FEMALE_FIRST_NAMES = new Set([
-  'агата', 'агния', 'ада', 'алевтина', 'александра', 'алена', 'алина', 'алиса', 'алла', 'альбина',
-  'амалия', 'анастасия', 'ангелина', 'анжела', 'анна', 'антонина', 'валентина', 'валерия', 'варвара',
-  'василиса', 'вера', 'вероника', 'виктория', 'галина', 'дарина', 'дарья', 'диана', 'евгения', 'екатерина',
-  'елена', 'елизавета', 'жанна', 'злата', 'зоя', 'инна', 'ирина', 'карина', 'кира', 'кристина', 'ксения',
-  'лада', 'лариса', 'лидия', 'любовь', 'людмила', 'майя', 'маргарита', 'марина', 'мария', 'милана',
-  'надежда', 'наталья', 'нина', 'оксана', 'олеся', 'ольга', 'полина', 'раиса', 'регина', 'светлана',
-  'серафима', 'снежана', 'софия', 'таисия', 'тамара', 'татьяна', 'ульяна', 'юлия', 'яна', 'элина', 'эльвира',
-]);
 
 const normalizeFirstName = (name?: string): string => (
   name
@@ -22,6 +13,8 @@ const normalizeFirstName = (name?: string): string => (
     .replace(/ё/g, 'е')
     ?? ''
 );
+
+const femaleFirstNames = new Set(FEMALE_FIRST_NAMES.map(normalizeFirstName));
 
 export const getAdmissionYearFromGroup = (group?: string): number | undefined => {
   const lastNumber = group?.match(/(\d{2,4})(?!.*\d)/)?.[1];
@@ -42,7 +35,7 @@ export const getTargetedAge = (group?: string, currentYear = new Date().getFullY
 };
 
 export const getTargetedGender = (firstName?: string): Gender => (
-  FEMALE_FIRST_NAMES.has(normalizeFirstName(firstName)) ? Gender.Female : Gender.Male
+  femaleFirstNames.has(normalizeFirstName(firstName)) ? Gender.Female : Gender.Male
 );
 
 /**

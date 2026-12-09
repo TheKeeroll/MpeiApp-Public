@@ -1,6 +1,7 @@
 import {Store} from '../src/API/Redux/Store';
 import {BARS_BROWSER_PROFILES, STORAGE_KEYS} from '../src/Common/Constants';
 import {ScheduleRequestError} from '../src/API/ScheduleClient';
+import {APP_CONFIG} from '../src/Common/Config';
 const mockSearch = jest.fn();
 let mockScheduleState: any = {status: 'LOADED', data: null};
 jest.mock('../src/API/Redux/Store', () => ({Store: {
@@ -14,7 +15,7 @@ jest.mock('../src/API/Redux/Slices', () => Object.fromEntries([
 ].map(type => [type, (payload: unknown) => ({type, payload})])));
 
 jest.mock('../src/API/ScheduleClient', () => ({...jest.requireActual('../src/API/ScheduleClient'), searchSchedule: (...args: unknown[]) => mockSearch(...args)}));
-jest.mock('../src/Common/Globals', () => ({cheerio: {load: jest.fn()}, Compare: () => false}));
+jest.mock('../src/Common/Globals', () => ({cheerio: {load: jest.fn()}, Compare: (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)}));
 jest.mock('../src/Themes/Themes', () => ({THEME_DARK: {}, THEME_LIGHT: {}}));
 jest.mock('fast-html-parser', () => ({}));
 const BARS = require('../src/API/BARS').default;
@@ -37,6 +38,36 @@ test('personal schedule never substitutes a different group and preserves offlin
   expect(mockSearch.mock.calls[0]![0]).toMatchObject({query: 'ГП-04-24', personal: true});
   expect(Store.getState().Schedule).toMatchObject({status: 'OFFLINE', data: {scheduleName: 'ГП-04-24'}});
   expect(bars.mStorage.getString(STORAGE_KEYS.SCHEDULE)).toBe(JSON.stringify(cached));
+});
+test('demo sign-in keeps its profile and local sections and isolates its timetable from the saved account', async () => {
+  const bars = new BARS();
+  bars.FetchUniversity = jest.fn();
+  const cached = JSON.stringify({days: [], todayIndex: -1, scheduleName: 'ГП-04-24'});
+  bars.mStorage.set(STORAGE_KEYS.SCHEDULE, cached);
+  let failSchedule!: (error: Error) => void;
+  mockSearch.mockReturnValueOnce(new Promise((_, reject) => { failSchedule = reject; }));
+
+  await expect(bars.Login(APP_CONFIG.TEST_CREDS)).resolves.toBe('ONLINE');
+  const profile = bars.CurrentData.student;
+  await bars.LoadOnlineData();
+  expect(bars.CurrentData.student).toBe(profile);
+  expect(profile?.surname).toBe('Тест');
+  expect(mockSearch.mock.calls[0]![0]).toMatchObject({query: profile?.group, personal: true});
+
+  const pending = bars.RetryDataSection('schedule');
+  failSchedule(new ScheduleRequestError('not-found'));
+  await pending;
+  expect(Store.getState().Schedule).toEqual({status: 'FAILED', data: null});
+  const schedule = {days: [{date: '09.12.2026', lessons: [], isEmpty: true, isToday: true}], todayIndex: 0};
+  mockSearch.mockResolvedValueOnce(schedule);
+  await bars.RetryDataSection('schedule');
+  expect(Store.getState().Schedule).toEqual({status: 'LOADED', data: schedule});
+  expect(bars.mStorage.getString(STORAGE_KEYS.SCHEDULE)).toBe(cached);
+  expect(bars.mStorage.getString(STORAGE_KEYS.CREDENTIALS)).toBeUndefined();
+
+  await bars.RetryDataSection('tasks');
+  expect(bars.FetchUniversity).not.toHaveBeenCalled();
+  expect(Store.dispatch).toHaveBeenCalledWith(expect.objectContaining({type: 'updateTasks', payload: {status: 'LOADED', data: [expect.any(Object)]}}));
 });
 test('logout aborts public and personal work and prevents a late result from updating the cache', async () => {
   const bars = new BARS(); bars.mCurrentData.student = {group: 'ГП-04-24'};
