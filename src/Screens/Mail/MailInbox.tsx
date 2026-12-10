@@ -203,7 +203,7 @@ export default function MailInbox({active, opening, details, rememberDetails, op
           <View style={styles.empty}>
             <MailIcon name="email-open-outline" color={colors.textUnderline} size={36}/>
             <Text style={[styles.emptyLabel, {color: colors.text}]}>
-              {offline ? 'Нет сохранённых писем. Откройте входящее письмо при подключении к интернету, чтобы сохранить его.' : 'В этой папке нет писем'}
+              {offline ? 'Нет сохранённых писем' : 'В этой папке нет писем'}
             </Text>
           </View>}
         renderItem={({item}) => {
