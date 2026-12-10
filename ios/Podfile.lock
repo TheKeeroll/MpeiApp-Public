@@ -1,89 +1,4 @@
 PODS:
-  - AppMetricaAdSupport (6.7.1):
-    - AppMetricaCore (= 6.7.1)
-    - AppMetricaCoreExtension (= 6.7.1)
-  - AppMetricaCore (6.7.1):
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaEncodingUtils (= 6.7.1)
-    - AppMetricaFMDB (= 6.7.1)
-    - AppMetricaHostState (= 6.7.1)
-    - AppMetricaIdentifiers (= 6.7.1)
-    - AppMetricaKeychain (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-    - AppMetricaNetwork (= 6.7.1)
-    - AppMetricaPlatform (= 6.7.1)
-    - AppMetricaProtobuf (= 6.7.1)
-    - AppMetricaProtobufUtils (= 6.7.1)
-    - AppMetricaStorageUtils (= 6.7.1)
-    - AppMetricaSynchronization (= 6.7.1)
-  - AppMetricaCoreExtension (6.7.1):
-    - AppMetricaCore (= 6.7.1)
-    - AppMetricaStorageUtils (= 6.7.1)
-  - AppMetricaCoreUtils (6.7.1):
-    - AppMetricaLog (= 6.7.1)
-  - AppMetricaCrashes (6.7.1):
-    - AppMetricaCore (= 6.7.1)
-    - AppMetricaCoreExtension (= 6.7.1)
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaEncodingUtils (= 6.7.1)
-    - AppMetricaHostState (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-    - AppMetricaPlatform (= 6.7.1)
-    - AppMetricaProtobuf (= 6.7.1)
-    - AppMetricaProtobufUtils (= 6.7.1)
-    - AppMetricaStorageUtils (= 6.7.1)
-    - KSCrash/Recording (< 2.6.0, >= 2.5.1)
-  - AppMetricaEncodingUtils (6.7.1):
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-    - AppMetricaPlatform (= 6.7.1)
-  - AppMetricaFMDB (6.7.1)
-  - AppMetricaHostState (6.7.1):
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-  - AppMetricaIdentifiers (6.7.1):
-    - AppMetricaKeychain (= 6.7.1)
-    - AppMetricaLogSwift (= 6.7.1)
-    - AppMetricaPlatform (= 6.7.1)
-    - AppMetricaStorageUtils (= 6.7.1)
-    - AppMetricaSynchronization (= 6.7.1)
-  - AppMetricaIDSync (6.7.1):
-    - AppMetricaCore (= 6.7.1)
-    - AppMetricaCoreExtension (= 6.7.1)
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-    - AppMetricaNetwork (= 6.7.1)
-    - AppMetricaPlatform (= 6.7.1)
-    - AppMetricaStorageUtils (= 6.7.1)
-  - AppMetricaKeychain (6.7.1):
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-    - AppMetricaStorageUtils (= 6.7.1)
-  - AppMetricaLibraryAdapter (6.7.1):
-    - AppMetricaCore (= 6.7.1)
-    - AppMetricaCoreExtension (= 6.7.1)
-  - AppMetricaLog (6.7.1)
-  - AppMetricaLogSwift (6.7.1):
-    - AppMetricaLog (= 6.7.1)
-  - AppMetricaNetwork (6.7.1):
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-    - AppMetricaPlatform (= 6.7.1)
-  - AppMetricaPlatform (6.7.1):
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-  - AppMetricaProtobuf (6.7.1)
-  - AppMetricaProtobufUtils (6.7.1):
-    - AppMetricaProtobuf (= 6.7.1)
-  - AppMetricaStorageUtils (6.7.1):
-    - AppMetricaCoreUtils (= 6.7.1)
-    - AppMetricaLog (= 6.7.1)
-  - AppMetricaSynchronization (6.7.1):
-    - AppMetricaLogSwift (= 6.7.1)
-  - BigoADS (5.0.6)
-  - BigoADSYandexMobileAdsAdapters (5.0.6.6):
-    - BigoADS (~> 5.0.6)
-    - YandexMobileAds (~> 8.6.0)
   - boost (1.84.0):
     - ReactNativeDependencies
   - DoubleConversion (1.1.6):
@@ -99,11 +14,6 @@ PODS:
   - hermes-engine (260318099.0.5):
     - hermes-engine/Pre-built (= 260318099.0.5)
   - hermes-engine/Pre-built (260318099.0.5)
-  - KSCrash/Core (2.5.1)
-  - KSCrash/Recording (2.5.1):
-    - KSCrash/RecordingCore
-  - KSCrash/RecordingCore (2.5.1):
-    - KSCrash/Core
   - lottie-ios (4.5.0)
   - lottie-react-native (7.3.4):
     - hermes-engine
@@ -130,12 +40,6 @@ PODS:
     - ReactNativeDependencies
     - Yoga
   - MMKVCore (2.4.0)
-  - myTargetSDK (5.45.0):
-    - myTrackerSDK (~> 3.4.2)
-  - MyTargetYandexMobileAdsAdapters (5.45.0.0):
-    - myTargetSDK (~> 5.45.0)
-    - YandexMobileAds (~> 8.6.0)
-  - myTrackerSDK (3.4.2)
   - NitroMmkv (4.3.2):
     - hermes-engine
     - MMKVCore (= 2.4.0)
@@ -2332,42 +2236,11 @@ PODS:
   - VisionCamera/Core (4.7.3)
   - VisionCamera/React (4.7.3):
     - React-Core
-  - yandex-mobile-ads (8.6.0):
-    - hermes-engine
-    - RCTRequired
-    - RCTTypeSafety
-    - React-bridging
-    - React-Core
-    - React-Core-prebuilt
-    - React-cxxstableapi
-    - React-debug
-    - React-Fabric
-    - React-featureflags
-    - React-graphics
-    - React-ImageManager
-    - React-jsi
-    - React-NativeModulesApple
-    - React-RCTFabric
-    - React-renderercss
-    - React-rendererdebug
-    - React-utils
-    - ReactCodegen
-    - ReactCommon/turbomodule/core
-    - ReactNativeDependencies
-    - YandexMobileAds (= 8.6.0)
-    - Yoga
   - YandexMapsMobile (4.19.0-full)
-  - YandexMobileAds (8.6.0):
-    - AppMetricaAdSupport (>= 6.7.0, ~> 6.7)
-    - AppMetricaCore (>= 6.7.0, ~> 6.7)
-    - AppMetricaCrashes (>= 6.7.0, ~> 6.7)
-    - AppMetricaIDSync (>= 6.7.0, ~> 6.7)
-    - AppMetricaLibraryAdapter (>= 6.7.0, ~> 6.7)
   - Yoga (0.0.0):
     - React-Core-prebuilt
 
 DEPENDENCIES:
-  - BigoADSYandexMobileAdsAdapters (= 5.0.6.6)
   - boost (from `build/rndeps-facades/boost`)
   - DoubleConversion (from `build/rndeps-facades/DoubleConversion`)
   - fast_float (from `build/rndeps-facades/fast_float`)
@@ -2377,7 +2250,6 @@ DEPENDENCIES:
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
   - lottie-react-native (from `../node_modules/lottie-react-native`)
   - MMKVCore
-  - MyTargetYandexMobileAdsAdapters (= 5.45.0.0)
   - NitroMmkv (from `../node_modules/react-native-mmkv`)
   - NitroModules (from `../node_modules/react-native-nitro-modules`)
   - RCT-Folly (from `build/rndeps-facades/RCT-Folly`)
@@ -2482,41 +2354,13 @@ DEPENDENCIES:
   - RNYamap (from `../node_modules/react-native-yamap`)
   - SocketRocket (from `build/rndeps-facades/SocketRocket`)
   - VisionCamera (from `../node_modules/react-native-vision-camera`)
-  - yandex-mobile-ads (from `../node_modules/yandex-mobile-ads`)
   - Yoga (from `build/rncore-facades/Yoga`)
 
 SPEC REPOS:
   trunk:
-    - AppMetricaAdSupport
-    - AppMetricaCore
-    - AppMetricaCoreExtension
-    - AppMetricaCoreUtils
-    - AppMetricaCrashes
-    - AppMetricaEncodingUtils
-    - AppMetricaFMDB
-    - AppMetricaHostState
-    - AppMetricaIdentifiers
-    - AppMetricaIDSync
-    - AppMetricaKeychain
-    - AppMetricaLibraryAdapter
-    - AppMetricaLog
-    - AppMetricaLogSwift
-    - AppMetricaNetwork
-    - AppMetricaPlatform
-    - AppMetricaProtobuf
-    - AppMetricaProtobufUtils
-    - AppMetricaStorageUtils
-    - AppMetricaSynchronization
-    - BigoADS
-    - BigoADSYandexMobileAdsAdapters
-    - KSCrash
     - lottie-ios
     - MMKVCore
-    - myTargetSDK
-    - MyTargetYandexMobileAdsAdapters
-    - myTrackerSDK
     - YandexMapsMobile
-    - YandexMobileAds
 
 EXTERNAL SOURCES:
   boost:
@@ -2742,34 +2586,10 @@ EXTERNAL SOURCES:
     :path: build/rndeps-facades/SocketRocket
   VisionCamera:
     :path: "../node_modules/react-native-vision-camera"
-  yandex-mobile-ads:
-    :path: "../node_modules/yandex-mobile-ads"
   Yoga:
     :path: build/rncore-facades/Yoga
 
 SPEC CHECKSUMS:
-  AppMetricaAdSupport: 519297cae5217760d62e64cd0d1e135334ec97c1
-  AppMetricaCore: a32773b3d39edf9b0626340f83cbcdd35f584808
-  AppMetricaCoreExtension: 7b204a7263da6783bae8f73250628ac78ee8f4f5
-  AppMetricaCoreUtils: 4ca4b199358fca754a760148ddeb49bcf91b3b34
-  AppMetricaCrashes: d34a38f5afc10183bfc5aa182e425373427a616a
-  AppMetricaEncodingUtils: 57bc0c120761144e20bd163634dc4767fdbce592
-  AppMetricaFMDB: ac844005296d9b9d02fc8afa59829b2fc177a353
-  AppMetricaHostState: 2d4bfd7a1b9e7a3276a744443091c83246a21434
-  AppMetricaIdentifiers: 52a65343eb119584ef322d150bfefd7a32a096bd
-  AppMetricaIDSync: d7dbc7789f31db4a0f4df19db11fe5468b620e47
-  AppMetricaKeychain: 8226df4ffc743761ab00e48dded31da325a007b4
-  AppMetricaLibraryAdapter: fa3abf36651c9500e14b8283cbd4d1be6a0689d4
-  AppMetricaLog: 9be39350dfbd36945cce74d654f0b520681678c3
-  AppMetricaLogSwift: ea9c055914b5de9ec5f18aa790e0c91807f5aebd
-  AppMetricaNetwork: 8d1b7ea3c830bf4bf73c2ac3f8b0cb5cd77d4e9e
-  AppMetricaPlatform: 324a8477b7f0f3b3e49d883b847f0376cc0411ab
-  AppMetricaProtobuf: 210a28d22fc817ec92df6ea89126e790175bbc8a
-  AppMetricaProtobufUtils: a34eb6f931b428c696f9464bf7d0e520438e0203
-  AppMetricaStorageUtils: f97f397d93b9db6194ddaec047112531c317dd0e
-  AppMetricaSynchronization: fce593b29a4149b54415ed6a22eb43184837677d
-  BigoADS: 2aea8022bb285ebc1794ab2312858b5062a3a113
-  BigoADSYandexMobileAdsAdapters: 5eb9a4469b09059a73a4176bf6ad85a3a7514a91
   boost: 8502bfdc46e2804408af2e163049ece181009af4
   DoubleConversion: 501a575c40c0b50c89685762dd3e415e6bb26fb0
   fast_float: 7c925d1cebf8328d4018d061f49377e9f887e3b4
@@ -2777,13 +2597,9 @@ SPEC CHECKSUMS:
   fmt: ba0886e864ebb21d14c98b2e12e164b8002f5b93
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
   hermes-engine: 79484fc4e58f328d01b9339ef899ca633d3702ee
-  KSCrash: 8c4464fd5da7de520f2ce4a00fdf63f169a80f18
   lottie-ios: a881093fab623c467d3bce374367755c272bdd59
   lottie-react-native: 95d8cd3790b76b7a8976ee63d9bc15a8f3c426a1
   MMKVCore: 3d16ce9f7d411e135020915fde98a056859a1efa
-  myTargetSDK: 665ee85494cacb7e65a725038ad2e25c78120ffb
-  MyTargetYandexMobileAdsAdapters: 400b813142beb763343566dc83478413d854e829
-  myTrackerSDK: 1067f589db77b5374bf39d1e306667a455fa767e
   NitroMmkv: 1cbda910413acda474751ac9b2522a6d466f74ad
   NitroModules: c32f969b7c536e0b6b401a9dfdb35bb4eba071ef
   RCT-Folly: 82921e585c0400eda46fac1068297aa9dfb035e4
@@ -2887,11 +2703,9 @@ SPEC CHECKSUMS:
   RNYamap: 6ba7967d11110d58770b9efebe47adaa376e307c
   SocketRocket: 37aec555668fb852ec12e3c0de59a86ca58f0871
   VisionCamera: 7187b3dac1ff3071234ead959ce311875748e14f
-  yandex-mobile-ads: 94d38c52fbc6c8c3d5d8f3ce34616d37ddd926e7
   YandexMapsMobile: ed53491b09b8cef902329191a65db46e6ab47a12
-  YandexMobileAds: c1fc595860945630cc0ed0ebed1fa23ab6c5ce17
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e
 
-PODFILE CHECKSUM: 41b1621c62bce39c9f742bd876181e1a8c0c76e3
+PODFILE CHECKSUM: aa58472c0c2f0f1e89a4e1ea7ed4f9c110038377
 
 COCOAPODS: 1.17.0

@@ -1,38 +1,35 @@
 # Рекламная медиация
 
-Текущая конфигурация использует Yandex Mobile Ads **8.6.0**, BIGO Ads и VK Рекламу.
-Chartboost SDK, оба его адаптера, Android-репозиторий JFrog и отдельная зависимость
-ExoPlayer Core 2.18.7 удалены. История опубликованной 2.6.0, где Chartboost ещё
-присутствовал, сохранена в [отчёте того выпуска](v2.6.0-ios-mediation.md).
+MpeiApp 2.7.0 использует React Native-плагин **8.7.0**, Yandex Mobile Ads, BIGO Ads и VK Рекламу.
+[Релиз плагина](https://github.com/yandexmobile/yandex-ads-react-native-plugin/releases/tag/8.7.0).
 
 ## Версии и установка
 
 | Компонент | Android | iOS |
 | --- | --- | --- |
-| RN-плагин `yandex-mobile-ads` | 8.6.0 | 8.6.0 |
-| Нативный Yandex SDK | 8.6.0, `strictly` | 8.6.0 через podspec RN-плагина |
-| Адаптер BIGO | `mobileads-bigoads:6.1.0.0` | `BigoADSYandexMobileAdsAdapters:5.0.6.6` |
-| Адаптер VK | `mobileads-mytarget:5.51.2.2` | `MyTargetYandexMobileAdsAdapters:5.45.0.0` |
-| SDK BIGO | Разрешён Gradle в 6.1.0 | Podspec требует `BigoADS ~> 5.0.6` |
-| SDK VK | Разрешён Gradle в 5.51.2 | Podspec требует `myTargetSDK ~> 5.45.0` |
+| RN-плагин `yandex-mobile-ads` | 8.7.0 | 8.7.0 |
+| Нативный Yandex SDK | 8.7.0, `strictly` | 8.8.0, SwiftPM |
+| Адаптер BIGO | `mobileads-bigoads:6.2.0.0` | `BigoADSYandexMobileAdsAdapters` 6.1.0.2 |
+| Адаптер VK | `mobileads-mytarget:5.51.2.3` | `MyTargetYandexMobileAdsAdapters` 5.46.0.2 |
 
-Версии сверены с [Maven POM BIGO](https://repo.maven.apache.org/maven2/com/yandex/ads/mediation/mobileads-bigoads/6.1.0.0/mobileads-bigoads-6.1.0.0.pom),
-[Maven POM VK](https://repo.maven.apache.org/maven2/com/yandex/ads/mediation/mobileads-mytarget/5.51.2.2/mobileads-mytarget-5.51.2.2.pom),
-[podspec BIGO](https://raw.githubusercontent.com/CocoaPods/Specs/master/Specs/e/5/f/BigoADSYandexMobileAdsAdapters/5.0.6.6/BigoADSYandexMobileAdsAdapters.podspec.json)
-и [podspec VK](https://raw.githubusercontent.com/CocoaPods/Specs/master/Specs/d/b/f/MyTargetYandexMobileAdsAdapters/5.45.0.0/MyTargetYandexMobileAdsAdapters.podspec.json).
-Android-адаптеры требуют Yandex `[8.6.0,8.7.0)`, iOS — `~> 8.6.0`.
-Более новые iOS-адаптеры BIGO 6.1.0.0 / VK 5.46.0.0 требуют уже Yandex 8.7.x.
+Android получает SDK и адаптеры из Maven-репозитория Яндекса в `allprojects.repositories`.
+Указанные версии адаптеров собраны для SDK 8.7.0 из RN-плагина.
+[Интеграция Android](https://ads.yandex.com/helpcenter/ru/dev/android/quick-start#app-setup),
+[POM BIGO](https://ads.maven.yandex.net/com/yandex/ads/mediation/mobileads-bigoads/6.2.0.0/mobileads-bigoads-6.2.0.0.pom),
+[POM VK](https://ads.maven.yandex.net/com/yandex/ads/mediation/mobileads-mytarget/5.51.2.3/mobileads-mytarget-5.51.2.3.pom).
 
-JS-зависимости устанавливаются через `yarn install --frozen-lockfile` с обязательным
-`patch-package`. iOS использует CocoaPods и minimum OS 15.6; рекламные pods подключены
-только к основному приложению. Переход с прежнего Podfile.lock и получение точного
-результата resolver описаны в [Cloud hooks](../ios/ci_scripts/README.md).
+После `yarn install --frozen-lockfile` цель MpeiApp компилирует iOS-мост из установленного
+npm-пакета и связывает его с тремя продуктами SwiftPM. Медиация 8.8.0 включает оба нужных
+адаптера. CocoaPods устанавливает остальные нативные модули из `Podfile.lock`.
+[Манифест медиации](https://github.com/yandexmobile/yandex-ads-sdk-mediation-ios/blob/8.8.0/Package.swift),
+[переход на SwiftPM](https://ads.yandex.com/helpcenter/ru/dev/ios/quick-start-mm#cocoa-to-spm),
+[сборка Xcode Cloud](../ios/ci_scripts/README.md).
 
 ## Патч и данные пользователя
 
-[Патч 8.6.0](../patches/yandex-mobile-ads+8.6.0.patch) сохраняет Android-защиты
+[Патч 8.7.0](../patches/yandex-mobile-ads+8.7.0.patch) сохраняет Android-защиты
 баннера при Fabric mount/unmount, clipping/reattach, отложенной загрузке и событиях
-после уничтожения view. Исходный `YandexBannerView.kt` в npm-пакетах 8.5.0 и 8.6.0
+после уничтожения view. Исходный `YandexBannerView.kt` в npm-пакетах 8.6.0 и 8.7.0
 совпадает; upstream-обработка жестов сохранена.
 
 На iOS upstream перенёс `LocationFactory` в `ios/Sources/Swift/Utils/Factory/`
@@ -49,20 +46,18 @@ JS-зависимости устанавливаются через `yarn instal
 
 ## SKAdNetwork
 
-Проверено 13.11.2026: 228 уникальных ID из [инструкции Яндекса](https://ads.yandex.com/helpcenter/ru/dev/ios/skadnetwork)
-и 109 из [официальной инструкции BIGO](https://www.bigossp.com/guide/sdk/ios/document)
-дают **231 уникальный ID**. BIGO публикует исходный список в
-[Markdown своей документации](https://d2id3bjxkfvtsj.cloudfront.net/bigo-ads-doc-external/ios/docs_integration.md).
-ID VK `n9x2a789qt` и `r26jy69rpl` из [инструкции RN-плагина](https://github.com/yandexmobile/yandex-ads-react-native-plugin)
-уже входят в список Яндекса.
+Сверка 10.12.2026 дала **257 уникальных ID**, на 26 больше прежнего списка. В него входят
+оба ID VK и весь опубликованный список BIGO. [Список Яндекса](https://ads.yandex.com/helpcenter/ru/dev/ios/skadnetwork),
+[список BIGO](https://d2id3bjxkfvtsj.cloudfront.net/bigo-ads-doc-external/ios/docs_integration.md).
 
-Из прежних 244 записей удалены 13, отсутствующие в этих списках. Сохранены
-`6rd35atwn8`, `qwpu75vrh2`, `z959bm4gru`, необходимые BIGO сверх списка Яндекса.
-`f38h382jlk.skadnetwork` также сохранён: он присутствует у оставшихся сетей;
-запись атрибуции не означает наличие Chartboost SDK в приложении.
-Остальные настройки Info.plist, включая scene manifest и ATS, сохранены.
+## Проверки 2.7.0
 
-## Проверки
+На Pixel 8 Pro в Android release x86_64 с R8 отобразился inline-баннер Яндекса
+на экране входа в почту. После просмотра демо-ролика счётчик просмотров вырос на один,
+а баланс лояльности на 10 токенов. Панель SDK 8.7.0 подтвердила интеграцию BIGO и VK.
+Для воспроизведения подходят [официальные демо-блоки](https://ads.yandex.com/helpcenter/en/dev/android/demo-blocks).
+
+## Проверки 2.6.1
 
 На Windows прошли typecheck, полный Jest-прогон, production JS-бандл iOS
 и применение нового патча к установленному npm-пакету 8.6.0. В Android

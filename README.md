@@ -103,9 +103,9 @@ MpeiApp остаётся бесплатным. Реклама и интегра�
 | **Разбор данных** | Отдельные HTML/JSON-парсеры; самостоятельный HTTPS-клиент расписаний с отменой и ограничением времени поиска. |
 | **Нативные возможности** | Яндекс Карты через react-native-yamap, Vision Camera для QR, геолокация и смена иконок. |
 | **Виджеты** | Android: Java, AppWidgetProvider и RemoteViews. iOS: Swift, WidgetKit, App Intents и общий App Group. |
-| **Реклама** | Yandex Mobile Ads 8.6.0; медиация BIGO Ads и VK Реклама; inline, sticky и rewarded. |
+| **Реклама** | React Native-плагин Yandex Mobile Ads 8.7.0; медиация BIGO Ads и VK Реклама; inline, sticky и rewarded. |
 | **DragoNet proxy** | Node.js 24, TypeScript, Fastify, Zod, SQLite / better-sqlite3; HTTPS и systemd на VPS. |
-| **Инструменты** | Yarn Classic и lockfiles, Metro, patch-package; Gradle для Android, CocoaPods / Xcode для iOS. |
+| **Инструменты** | Yarn Classic и lockfiles, Metro, patch-package; Gradle для Android, SwiftPM, CocoaPods и Xcode для iOS. |
 <!-- project:stack:end -->
 
 Версии зависимостей и команды: [клиент](package.json), [proxy](vpn-subscription-proxy/package.json).

@@ -30,7 +30,6 @@ Entitlements, App IDs в Developer Account, общий ScheduleWidgetContract
 
 - ci_post_clone устанавливает Node 24, Yarn 1.22.22, Ruby 3.3/Bundler,
   зависимости из frozen lockfiles и запускает `pod install --deployment`.
-  Переход на RN 0.88.1 / Ads 8.6.0 с прежнего Podfile.lock обрабатывается разовым resolver ниже.
 - Генератор создаёт локальные Secrets.ts/Swift initializer и Node env из Cloud
   Secret variables; сообщения не содержат значений.
 - verify-source диагностирует CI event/branch/tag и доступную локальную историю.
@@ -43,24 +42,21 @@ Entitlements, App IDs в Developer Account, общий ScheduleWidgetContract
 
 Podfile post_install после React Native поднимает до 15.6 более низкие или
 незаданные минимумы всех Pod-целей, включая privacy/resource bundles.
-Более высокие минимумы сохраняются. Старый bitcode_strip отсутствующих библиотек
-удалён; native SDK медиации закреплены в Podfile.lock.
+Более высокие минимумы сохраняются.
 
-## Разовая миграция Pods на RN 0.88.1 / Ads 8.6.0 в Cloud
+## Yandex Mobile Ads через SwiftPM
 
-После frozen-установки Yarn hook вызывает [migrate-rn-pods.cjs](../../scripts/migrate-rn-pods.cjs).
-Если RN, Reanimated, Worklets, Gesture Handler, Yandex и адаптеры уже согласованы
-с package.json/Podfile, а Chartboost отсутствует, resolver не запускается. Иначе
-разрешён только переход с известной базы RN 0.87.1 / Ads 8.5.0 на RN 0.88.1 /
-Reanimated 4.7.1 / Worklets 0.13.1 / Gesture Handler 3.4.0 / Ads 8.6.0 и адаптеры
-BIGO 5.0.6.6 / VK 5.45.0.0. Проверяется SHA-256 исходного lockfile с нормализацией CRLF.
+Workspace использует зафиксированный `MpeiApp.xcworkspace/xcshareddata/swiftpm/Package.resolved`
+для SDK и медиации. Xcode связывает основной таргет с `YandexMobileAds`,
+`BigoADSYandexMobileAdsAdapters` и `MyTargetYandexMobileAdsAdapters`.
+Тот же таргет компилирует файлы моста из `node_modules/yandex-mobile-ads/ios/Sources`
+после frozen-установки Yarn. Для этой папки проект использует синхронизируемую группу
+Xcode 16. [Конфигурация медиации](../../docs/ads-mediation.md),
+[пакеты в Xcode Cloud](https://developer.apple.com/documentation/xcode/making-dependencies-available-to-xcode-cloud).
 
-Скрипт передаёт CocoaPods список RN/Ads pods и их зависимостей через `pod update ...
---no-repo-update`; удалённые Chartboost pods в команду не входят. После resolver
-проверяются целевые версии, отсутствие Chartboost и неизменность остальных pods,
-включая карты и MMKV. Затем обязательно выполняется `pod install --deployment`.
-Неизвестная база, иной набор версий или постороннее обновление останавливают сборку.
-Дополнительные Cloud variables не нужны. Это ограниченная миграция, а не полный `pod update`.
+CocoaPods устанавливает React Native и остальные pods по `Podfile.lock`.
+Разовый [resolver для RN 0.88.1 и Ads 8.6.0](../../scripts/migrate-rn-pods.cjs)
+относится к сборкам 2.6.1.
 
 ### Получение точного Podfile.lock без локального CocoaPods
 
@@ -79,16 +75,16 @@ git diff -- ios/Podfile.lock
 
 Инструмент проверяет полноту, порядок, длину, SHA-256 и структуру CocoaPods;
 до проверки существующий файл не меняется. Содержимое восстанавливается побайтно,
-включая checksums. После проверки diff и коммита Cloud использует deployment install
-без resolver. Пока результата нет в Git, чистый checkout повторяет миграцию с базы.
+включая checksums. После проверки diff и коммита Cloud использует этот lockfile
+при deployment install.
 
 В Build 16 миграция RN и Build/Archive прошли успешно, но прежнее копирование
 lockfile в `$CI_ARCHIVE_PATH` не добавило его в скачанный `.xcarchive`.
 В тех логах полного lockfile также нет; одних строк `Installing ...` недостаточно
 для восстановления checksums/графа. Копирование в архив заменено резервной копией
 в логе. **Build/Archive 17 прошли успешно**, владелец восстановил lockfile этой
-командой и сохранил его в `900e219`. Текущие RN/Ads/адаптеры согласованы, поэтому
-следующие checkout используют deployment install без повторного resolver.
+командой и сохранил его в `900e219`. Зафиксированные версии позволяют использовать
+deployment install при следующих checkout.
 
 ## Проверенные инструменты и установка на Mac
 
@@ -106,7 +102,6 @@ Bundler **2.4.10**. Исходный resolver релиза 2.6.0 выполне�
 export BUNDLE_FROZEN=true
 bundle _2.4.10_ install
 yarn install --frozen-lockfile --non-interactive --production=false
-node scripts/migrate-rn-pods.cjs 2.4.10
 bundle _2.4.10_ exec pod --version
 cd ios
 bundle _2.4.10_ exec pod install --deployment

@@ -225,11 +225,11 @@ dependencies {
     implementation("com.facebook.react:react-android")
 
     // Keep the native SDK aligned with the published React Native plugin.
-    implementation('com.yandex.android:mobileads:8.6.0') {
-        version { strictly '8.6.0' }
+    implementation('com.yandex.android:mobileads:8.7.0') {
+        version { strictly '8.7.0' }
     }
-    implementation 'com.yandex.ads.mediation:mobileads-bigoads:6.1.0.0'
-    implementation 'com.yandex.ads.mediation:mobileads-mytarget:5.51.2.2'
+    implementation 'com.yandex.ads.mediation:mobileads-bigoads:6.2.0.0'
+    implementation 'com.yandex.ads.mediation:mobileads-mytarget:5.51.2.3'
 
     // implementation platform('com.google.firebase:firebase-bom:33.1.2')
     // implementation 'com.google.firebase:firebase-crashlytics'
