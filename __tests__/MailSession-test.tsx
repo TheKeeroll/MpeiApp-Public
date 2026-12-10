@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import {NativeModules} from 'react-native';
+import NetInfo, {type NetInfoState} from '@react-native-community/netinfo';
 
 const mockStorage = new Map<string, string>();
 jest.mock('../src/Common/Globals', () => ({
@@ -12,6 +13,8 @@ jest.mock('../src/Common/Globals', () => ({
 
 const opened = '<input name="X-OWA-CANARY"><a name="lnkFldr" href="?id=test-folder">Входящие</a>';
 let storedPreference: string | null = null;
+let storedOfflineInbox: string | null = null;
+const storedFiles = new Set<string>();
 const transport = {
   loadSignInPreference: jest.fn(async () => storedPreference),
   saveSignInPreference: jest.fn(async (value: string) => {storedPreference = value;}),
@@ -24,6 +27,19 @@ const transport = {
   previewAttachment: jest.fn(async (_path: string, _kind: string, _encoding: string | null) =>
     ({kind: 'text', text: '|К выдаче 99.50|'})),
   close: jest.fn(async () => true),
+  discardSession: jest.fn(async () => {}),
+  loadOfflineInbox: jest.fn(async () => storedOfflineInbox),
+  saveOfflineInbox: jest.fn(async (value: string, paths: string[]) => {
+    storedOfflineInbox = value;
+    for (const path of storedFiles) if (!paths.includes(path)) storedFiles.delete(path);
+    return [...storedFiles];
+  }),
+  offlineAttachmentPaths: jest.fn(async (paths: string[]) => paths.filter(path => storedFiles.has(path))),
+  cacheOfflineAttachment: jest.fn(async (path: string) => {storedFiles.add(path);}),
+  cancelOfflineDownloads: jest.fn(),
+  clearOfflineInbox: jest.fn(async () => {storedOfflineInbox = null; storedFiles.clear();}),
+  previewOfflineAttachment: jest.fn(async (_path: string, _kind: string, _encoding: string | null) =>
+    ({kind: 'text', text: 'Сохранённое вложение'})),
 };
 NativeModules.MpeiMailTransport = transport;
 const {MailSessionProvider, useMailSession} = require('../src/Mail/MailSession') as
@@ -43,13 +59,15 @@ describe('mail account selection', () => {
 
   beforeEach(() => {
     storedPreference = null;
+    storedOfflineInbox = null;
+    storedFiles.clear();
     mockStorage.clear();
     jest.clearAllMocks();
   });
   afterEach(async () => await ReactTestRenderer.act(() => root?.unmount()));
 
   it('keeps a manually selected account when BARS signs in and waits after explicit mail logout', async () => {
-    await ReactTestRenderer.act(() => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
     expect(transport.open).not.toHaveBeenCalled();
     await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
     await ReactTestRenderer.act(() => root.update(view(true)));
@@ -92,6 +110,44 @@ describe('mail account selection', () => {
     expect(transport.open).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps only the latest three explicit inbox opens and reads the text and files after an offline restart', async () => {
+    const listing = opened + '<table>' + [1, 2, 3, 4, 5].map(id =>
+      `<tr><td><input name="chkmsg" value="msg-${id}"></td><td>Отправитель</td><td><a onclick="onClkRdMsg()">Письмо ${id}</a></td></tr>`).join('') + '</table>';
+    const body = (id: number) => `<div class="bdy">Данные письма ${id}</div><div id="divAttt"><a href="attachment.ashx?attach=${id}">file.txt</a></div>`;
+    transport.open.mockResolvedValueOnce(listing);
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => await session.signIn({login: 'manual-fixture', password: 'fixture'}));
+    for (const id of [1, 2, 3, 4, 2]) {
+      transport.get.mockResolvedValueOnce(body(id));
+      await ReactTestRenderer.act(async () => { await session.read(`msg-${id}`); });
+    }
+    transport.get.mockResolvedValueOnce(body(5));
+    await ReactTestRenderer.act(async () => { await session.inspectRow(session.messages[4]!); });
+    expect(storedFiles.size).toBe(3);
+    expect(storedFiles.has('/owa/attachment.ashx?attach=1')).toBe(false);
+    expect(storedFiles.has('/owa/attachment.ashx?attach=5')).toBe(false);
+
+    await ReactTestRenderer.act(() => root.unmount());
+    jest.mocked(NetInfo.fetch).mockResolvedValueOnce({isConnected: false, isInternetReachable: false} as NetInfoState);
+    transport.open.mockClear();
+    transport.get.mockClear();
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
+    expect(session.offline).toBe(true);
+    expect(session.login).toBe('manual-fixture');
+    expect(session.messages.map(row => row.id)).toEqual(['msg-2', 'msg-4', 'msg-3']);
+    const cached = await session.read('msg-2');
+    expect(cached.text).toBe('Данные письма 2');
+    expect(await session.previewAttachment(cached.attachments[0]!.preview!)).toEqual({kind: 'text', text: 'Сохранённое вложение'});
+    expect(transport.open).not.toHaveBeenCalled();
+    expect(transport.get).not.toHaveBeenCalled();
+    expect(transport.previewAttachment).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(async () => await session.signOut());
+    expect(session.login).toBeUndefined();
+    expect(storedOfflineInbox).toBeNull();
+    expect(storedFiles.size).toBe(0);
+    expect(transport.discardSession).toHaveBeenCalled();
+  });
+
   it('navigates with the OWA page links and preserves unread status when showing a payslip in the list', async () => {
     const listing = (page: number) => '<form id="frm"><input type="hidden" name="X-OWA-CANARY" value="test">' +
       '<input type="hidden" name="hidcmdpst"><a name="lnkFldr" href="?ae=Folder&amp;t=IPF.Note&amp;id=id%2B1&amp;slUsng=0">Входящие</a>' +
@@ -104,7 +160,7 @@ describe('mail account selection', () => {
       '<div class="bdy">Кодировка CP 1251</div><div id="divAttt"><a href="attachment.ashx?attach=1">payslip.txt</a></div>')
       .mockResolvedValueOnce(listing(2));
     transport.markUnread.mockResolvedValueOnce(listing(2));
-    await ReactTestRenderer.act(() => {root = ReactTestRenderer.create(view(false));});
+    await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
     await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
     await ReactTestRenderer.act(async () => await session.selectPage(2));
     expect(transport.get).toHaveBeenCalledWith(path);

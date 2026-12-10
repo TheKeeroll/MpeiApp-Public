@@ -1,5 +1,6 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTUtils.h>
+#import <CommonCrypto/CommonDigest.h>
 #import <CoreFoundation/CFStringEncodingExt.h>
 #import <ImageIO/ImageIO.h>
 #import <Security/Security.h>
@@ -8,6 +9,7 @@
 #include <string.h>
 
 static const NSUInteger MailAttachmentLimit = 12 * 1024 * 1024;
+static const NSUInteger MailOfflineAttachmentLimit = 12000000;
 static const NSUInteger MailTextLimit = 256 * 1024;
 static NSString *const MailOrigin = @"https://mail.mpei.ru";
 static NSString *const MailLogonPage = @"https://mail.mpei.ru/CookieAuth.dll?GetLogon?curl=Z2FowaZ2F&reason=0&formdir=2";
@@ -19,6 +21,11 @@ static const NSUInteger MailOutgoingLimit = 10 * 1024 * 1024;
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, strong) NSURLSessionDownloadTask *attachmentTask;
 @property(nonatomic) NSUInteger attachmentGeneration;
+@property(nonatomic, strong) NSSet<NSString *> *offlinePaths;
+@property(nonatomic, strong) NSURLSessionDownloadTask *offlineTask;
+@property(nonatomic, copy) NSString *offlineTaskPath;
+@property(nonatomic, copy) RCTPromiseResolveBlock offlineResolve;
+@property(nonatomic, copy) RCTPromiseRejectBlock offlineReject;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *outgoingFiles;
 @property(nonatomic, copy) RCTPromiseResolveBlock pickerResolve;
 @property(nonatomic, copy) RCTPromiseRejectBlock pickerReject;
@@ -294,6 +301,128 @@ RCT_EXPORT_METHOD(submitDialog:(NSString *)path form:(NSString *)form
   return http.statusCode == 401 || http.statusCode == 440 || [self isLogonPage:[self redirectTarget:http]];
 }
 
+- (NSURL *)offlineDirectory
+{
+  NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                       inDomains:NSUserDomainMask].firstObject;
+  return [support URLByAppendingPathComponent:@"mail-offline" isDirectory:YES];
+}
+
+- (NSURL *)offlineFileForPath:(NSString *)path
+{
+  NSData *data = [path dataUsingEncoding:NSUTF8StringEncoding];
+  unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+  NSMutableString *name = [NSMutableString stringWithCapacity:sizeof(digest) * 2];
+  for (NSUInteger i = 0; i < sizeof(digest); i++) [name appendFormat:@"%02x", (unsigned int)digest[i]];
+  return [[self offlineDirectory] URLByAppendingPathComponent:name];
+}
+
+- (BOOL)writeOfflineData:(NSData *)data toURL:(NSURL *)file
+{
+  NSURL *folder = [self offlineDirectory];
+  NSFileManager *files = NSFileManager.defaultManager;
+  if (!data || ![files createDirectoryAtURL:folder withIntermediateDirectories:YES
+                                 attributes:@{NSFileProtectionKey: NSFileProtectionComplete} error:NULL] ||
+      ![folder setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL]) return NO;
+  if (![data writeToURL:file options:NSDataWritingAtomic | NSDataWritingFileProtectionComplete error:NULL]) return NO;
+  if ([file setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL]) return YES;
+  [files removeItemAtURL:file error:NULL];
+  return NO;
+}
+
+- (NSArray<NSString *> *)availableOfflinePaths:(NSArray<NSString *> *)paths
+{
+  NSMutableArray<NSString *> *available = [NSMutableArray array];
+  for (NSString *path in paths) {
+    if ([NSFileManager.defaultManager fileExistsAtPath:[self offlineFileForPath:path].path]) [available addObject:path];
+  }
+  return available;
+}
+
+- (void)finishOfflineDownload:(NSString *)error
+{
+  RCTPromiseResolveBlock resolve = self.offlineResolve;
+  RCTPromiseRejectBlock reject = self.offlineReject;
+  self.offlineTask = nil;
+  self.offlineTaskPath = nil;
+  self.offlineResolve = nil;
+  self.offlineReject = nil;
+  if (error && reject) reject(error, @"Offline attachment unavailable", nil);
+  else if (resolve) resolve(nil);
+}
+
+- (void)cancelOfflineDownload
+{
+  [self.offlineTask cancel];
+  [self finishOfflineDownload:@"MAIL_REQUEST"];
+}
+
+RCT_EXPORT_METHOD(loadOfflineInbox:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  NSURL *index = [[self offlineDirectory] URLByAppendingPathComponent:@"inbox"];
+  if (![NSFileManager.defaultManager fileExistsAtPath:index.path]) {
+    resolve(nil);
+    return;
+  }
+  NSString *data = [NSString stringWithContentsOfURL:index encoding:NSUTF8StringEncoding error:NULL];
+  if (data) resolve(data);
+  else reject(@"MAIL_STORAGE", @"Could not read the offline inbox", nil);
+}
+
+RCT_EXPORT_METHOD(saveOfflineInbox:(NSString *)data paths:(NSArray<NSString *> *)paths
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  NSURL *folder = [self offlineDirectory];
+  if (![self writeOfflineData:[data dataUsingEncoding:NSUTF8StringEncoding]
+                        toURL:[folder URLByAppendingPathComponent:@"inbox"]]) {
+    reject(@"MAIL_STORAGE", @"Could not save the offline inbox", nil);
+    return;
+  }
+  self.offlinePaths = [NSSet setWithArray:paths];
+  if (self.offlineTaskPath && ![self.offlinePaths containsObject:self.offlineTaskPath]) [self cancelOfflineDownload];
+  NSMutableSet<NSString *> *keep = [NSMutableSet setWithObject:@"inbox"];
+  for (NSString *path in paths) [keep addObject:[self offlineFileForPath:path].lastPathComponent];
+  NSFileManager *files = NSFileManager.defaultManager;
+  for (NSURL *entry in [files contentsOfDirectoryAtURL:folder includingPropertiesForKeys:nil options:0 error:NULL]) {
+    if (![keep containsObject:entry.lastPathComponent]) [files removeItemAtURL:entry error:NULL];
+  }
+  resolve([self availableOfflinePaths:paths]);
+}
+
+RCT_EXPORT_METHOD(offlineAttachmentPaths:(NSArray<NSString *> *)paths
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  resolve([self availableOfflinePaths:paths]);
+}
+
+RCT_EXPORT_METHOD(cancelOfflineDownloads)
+{
+  [self cancelOfflineDownload];
+}
+
+RCT_EXPORT_METHOD(clearOfflineInbox:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  [self cancelOfflineDownload];
+  self.offlinePaths = nil;
+  [self clearPreview];
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSURL *cache = [files URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+  [files removeItemAtURL:[cache URLByAppendingPathComponent:@"mail-open-in"] error:NULL];
+  NSURL *folder = [self offlineDirectory];
+  if (![files fileExistsAtPath:folder.path] || [files removeItemAtURL:folder error:NULL]) resolve(nil);
+  else reject(@"MAIL_STORAGE", @"Could not clear the offline inbox", nil);
+}
+
+RCT_EXPORT_METHOD(discardSession:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  [self clearPreview];
+  [self cancelOfflineDownload];
+  [self.session invalidateAndCancel];
+  self.session = nil;
+  resolve(nil);
+}
+
 - (void)read:(NSString *)path resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   NSURLRequest *request = [self requestForPath:path];
@@ -343,7 +472,8 @@ RCT_EXPORT_METHOD(submitDialog:(NSString *)path form:(NSString *)form
  totalBytesWritten:(int64_t)totalBytesWritten
  totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite
 {
-  int64_t limit = [task.taskDescription isEqualToString:@"text"] ? MailTextLimit : MailAttachmentLimit;
+  int64_t limit = [task.taskDescription isEqualToString:@"offline"] ? MailOfflineAttachmentLimit - 1
+    : [task.taskDescription isEqualToString:@"text"] ? MailTextLimit : MailAttachmentLimit;
   if (totalBytesWritten > limit || totalBytesExpectedToWrite > limit) {
     task.taskDescription = @"oversize";
     [task cancel];
@@ -354,11 +484,33 @@ RCT_EXPORT_METHOD(submitDialog:(NSString *)path form:(NSString *)form
       downloadTask:(NSURLSessionDownloadTask *)task
 didFinishDownloadingToURL:(NSURL *)location
 {
-  // Downloads use a completion handler to consume the temporary file.
+  dispatch_sync(self.methodQueue, ^{
+    if (task != self.offlineTask) return;
+    NSURLResponse *response = task.response;
+    NSNumber *size = nil;
+    [location getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+    if (!size || size.unsignedLongLongValue >= MailOfflineAttachmentLimit ||
+        ![response isKindOfClass:NSHTTPURLResponse.class] || ((NSHTTPURLResponse *)response).statusCode != 200) {
+      [self finishOfflineDownload:@"MAIL_RESPONSE"];
+      return;
+    }
+    NSData *bytes = [NSData dataWithContentsOfURL:location options:NSDataReadingMappedIfSafe error:NULL];
+    NSURL *file = [self offlineFileForPath:self.offlineTaskPath];
+    BOOL saved = bytes && bytes.length < MailOfflineAttachmentLimit && [self writeOfflineData:bytes toURL:file];
+    [self finishOfflineDownload:saved ? nil : @"MAIL_STORAGE"];
+  });
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error
+{
+  if (!error) return;
+  dispatch_async(self.methodQueue, ^{
+    if (task == self.offlineTask) [self finishOfflineDownload:@"MAIL_NETWORK"];
+  });
 }
 
 - (NSDictionary *)attachmentAt:(NSURL *)location response:(NSURLResponse *)response
-                            kind:(NSString *)kind encoding:(NSString *)hint
+                            kind:(NSString *)kind encoding:(NSString *)hint cached:(BOOL)cached
 {
   NSString *mime = response.MIMEType.lowercaseString;
   BOOL isPdf = [kind isEqualToString:@"pdf"];
@@ -369,6 +521,8 @@ didFinishDownloadingToURL:(NSURL *)location
   if (mime.length && !matchesKind && ![mime isEqualToString:@"application/octet-stream"]) return nil;
 
   if (isText) {
+    NSNumber *size = nil;
+    if (![location getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] || size.unsignedLongLongValue > MailTextLimit) return nil;
     NSData *data = [NSData dataWithContentsOfURL:location];
     if (!data) return nil;
     NSStringEncoding windows1251 = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingWindowsCyrillic);
@@ -421,24 +575,46 @@ didFinishDownloadingToURL:(NSURL *)location
   if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL]) return nil;
   NSString *name = [NSUUID.UUID.UUIDString stringByAppendingPathExtension:extension];
   NSURL *destination = [directory URLByAppendingPathComponent:name];
-  if (![files moveItemAtURL:location toURL:destination error:NULL]) return nil;
+  BOOL copied = cached ? [files copyItemAtURL:location toURL:destination error:NULL]
+    : [files moveItemAtURL:location toURL:destination error:NULL];
+  if (!copied) return nil;
   preview[@"uri"] = destination.absoluteString;
   return preview;
+}
+
+- (NSURLRequest *)attachmentRequest:(NSString *)path
+{
+  if (!self.session || ![path hasPrefix:@"/owa/attachment.ashx?"] || path.length > 8192) return nil;
+  NSMutableURLRequest *request = [[self requestForPath:path] mutableCopy];
+  [request setValue:[MailOrigin stringByAppendingString:@"/owa/"] forHTTPHeaderField:@"Referer"];
+  return request;
+}
+
+RCT_EXPORT_METHOD(cacheOfflineAttachment:(NSString *)path
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  NSURLRequest *request = [self attachmentRequest:path];
+  if (!request || ![self.offlinePaths containsObject:path] || self.offlineTask) {
+    reject(@"MAIL_REQUEST", @"Offline attachment unavailable", nil);
+    return;
+  }
+  self.offlineTaskPath = path;
+  self.offlineResolve = resolve;
+  self.offlineReject = reject;
+  // Use the delegate so large downloads can be cancelled before the complete file arrives.
+  self.offlineTask = [self.session downloadTaskWithRequest:request];
+  self.offlineTask.taskDescription = @"offline";
+  [self.offlineTask resume];
 }
 
 - (void)downloadAttachment:(NSString *)path kind:(NSString *)kind
                  receive:(void (^)(NSURL *, NSURLResponse *))receive reject:(RCTPromiseRejectBlock)reject
 {
-  if (!self.session || ![path hasPrefix:@"/owa/attachment.ashx?"] || path.length > 8192) {
-    reject(@"MAIL_REQUEST", @"Invalid attachment request", nil);
-    return;
-  }
-  NSMutableURLRequest *request = [[self requestForPath:path] mutableCopy];
+  NSURLRequest *request = [self attachmentRequest:path];
   if (!request) {
     reject(@"MAIL_REQUEST", @"Invalid attachment request", nil);
     return;
   }
-  [request setValue:[MailOrigin stringByAppendingString:@"/owa/"] forHTTPHeaderField:@"Referer"];
 
   [self clearPreview];
   NSUInteger generation = self.attachmentGeneration;
@@ -482,58 +658,92 @@ RCT_EXPORT_METHOD(previewAttachment:(NSString *)path kind:(NSString *)kind encod
     return;
   }
   [self downloadAttachment:path kind:kind receive:^(NSURL *location, NSURLResponse *response) {
-    NSDictionary *preview = [self attachmentAt:location response:response kind:kind encoding:encoding];
+    NSDictionary *preview = [self attachmentAt:location response:response kind:kind encoding:encoding cached:NO];
     if (preview) resolve(preview);
     else reject(@"MAIL_RESPONSE", @"Invalid attachment", nil);
   } reject:reject];
+}
+
+RCT_EXPORT_METHOD(previewOfflineAttachment:(NSString *)path kind:(NSString *)kind encoding:(NSString *)encoding
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  [self clearPreview];
+  if (![@[@"image", @"pdf", @"text"] containsObject:kind]) {
+    reject(@"MAIL_REQUEST", @"Invalid attachment type", nil);
+    return;
+  }
+  NSURL *file = [self offlineFileForPath:path];
+  NSNumber *size = nil;
+  [file getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+  if ([kind isEqualToString:@"text"] && size.unsignedLongLongValue > MailTextLimit) {
+    reject(@"MAIL_ATTACHMENT_SIZE", @"Attachment is too large to preview", nil);
+    return;
+  }
+  NSDictionary *preview = size ? [self attachmentAt:file response:nil kind:kind encoding:encoding cached:YES] : nil;
+  if (preview) resolve(preview);
+  else reject(@"MAIL_RESPONSE", @"Offline attachment unavailable", nil);
 }
 
 RCT_EXPORT_METHOD(openAttachmentInApp:(NSString *)path name:(NSString *)name
                   resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
   [self downloadAttachment:path kind:@"external" receive:^(NSURL *location, NSURLResponse *response) {
-    NSFileManager *files = NSFileManager.defaultManager;
-    NSURL *cache = [files URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
-    NSURL *parent = [cache URLByAppendingPathComponent:@"mail-open-in" isDirectory:YES];
-    NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-24 * 60 * 60];
-    for (NSURL *entry in [files contentsOfDirectoryAtURL:parent includingPropertiesForKeys:@[NSURLCreationDateKey]
-                                                options:0 error:NULL]) {
-      NSDate *created = nil;
-      [entry getResourceValue:&created forKey:NSURLCreationDateKey error:NULL];
-      if (created && [created compare:cutoff] == NSOrderedAscending) [files removeItemAtURL:entry error:NULL];
-    }
-    NSMutableCharacterSet *unsafe = [NSCharacterSet.controlCharacterSet mutableCopy];
-    [unsafe addCharactersInString:@"/\\:"];
-    NSString *safeName = [[name componentsSeparatedByCharactersInSet:unsafe] componentsJoinedByString:@"_"];
-    NSMutableCharacterSet *nameEdges = [NSCharacterSet.whitespaceAndNewlineCharacterSet mutableCopy];
-    [nameEdges addCharactersInString:@"."];
-    safeName = [safeName stringByTrimmingCharactersInSet:nameEdges];
-    if (safeName.length > 70) {
-      safeName = [safeName substringWithRange:[safeName rangeOfComposedCharacterSequencesForRange:
-        NSMakeRange(safeName.length - 70, 70)]];
-    }
-    NSURL *directory = [parent URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-    NSURL *file = [directory URLByAppendingPathComponent:safeName.length ? safeName : @"attachment"];
-    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
-        ![files moveItemAtURL:location toURL:file error:NULL]) {
-      [files removeItemAtURL:directory error:NULL];
-      reject(@"MAIL_RESPONSE", @"Unable to prepare the attachment", nil);
-      return;
-    }
-    dispatch_async(dispatch_get_main_queue(), ^{
-      UIView *view = RCTPresentedViewController().view;
-      UIDocumentInteractionController *interaction = [UIDocumentInteractionController interactionControllerWithURL:file];
-      self.attachmentInteraction = interaction;
-      CGRect anchor = CGRectMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds), 1, 1);
-      if (view.window && [interaction presentOpenInMenuFromRect:anchor inView:view animated:YES]) {
-        resolve(nil);
-      } else {
-        self.attachmentInteraction = nil;
-        dispatch_async(self.methodQueue, ^{ [files removeItemAtURL:directory error:NULL]; });
-        reject(@"MAIL_OPEN_IN", @"No application can open the attachment", nil);
-      }
-    });
+    [self presentAttachment:location name:name cached:NO resolve:resolve reject:reject];
   } reject:reject];
+}
+
+RCT_EXPORT_METHOD(openOfflineAttachmentInApp:(NSString *)path name:(NSString *)name
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  [self presentAttachment:[self offlineFileForPath:path] name:name cached:YES resolve:resolve reject:reject];
+}
+
+- (void)presentAttachment:(NSURL *)location name:(NSString *)name cached:(BOOL)cached
+                  resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSURL *cache = [files URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+  NSURL *parent = [cache URLByAppendingPathComponent:@"mail-open-in" isDirectory:YES];
+  NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-24 * 60 * 60];
+  for (NSURL *entry in [files contentsOfDirectoryAtURL:parent includingPropertiesForKeys:@[NSURLCreationDateKey]
+                                              options:0 error:NULL]) {
+    NSDate *created = nil;
+    [entry getResourceValue:&created forKey:NSURLCreationDateKey error:NULL];
+    if (created && [created compare:cutoff] == NSOrderedAscending) [files removeItemAtURL:entry error:NULL];
+  }
+  NSMutableCharacterSet *unsafe = [NSCharacterSet.controlCharacterSet mutableCopy];
+  [unsafe addCharactersInString:@"/\\:"];
+  NSString *safeName = [[name componentsSeparatedByCharactersInSet:unsafe] componentsJoinedByString:@"_"];
+  NSMutableCharacterSet *nameEdges = [NSCharacterSet.whitespaceAndNewlineCharacterSet mutableCopy];
+  [nameEdges addCharactersInString:@"."];
+  safeName = [safeName stringByTrimmingCharactersInSet:nameEdges];
+  if (safeName.length > 70) {
+    safeName = [safeName substringWithRange:[safeName rangeOfComposedCharacterSequencesForRange:
+      NSMakeRange(safeName.length - 70, 70)]];
+  }
+  NSURL *directory = [parent URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+  NSURL *file = [directory URLByAppendingPathComponent:safeName.length ? safeName : @"attachment"];
+  BOOL ready = [files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+  BOOL copied = ready && (cached ? [files copyItemAtURL:location toURL:file error:NULL]
+    : [files moveItemAtURL:location toURL:file error:NULL]);
+  if (!copied) {
+    [files removeItemAtURL:directory error:NULL];
+    reject(@"MAIL_RESPONSE", @"Unable to prepare the attachment", nil);
+    return;
+  }
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIView *view = RCTPresentedViewController().view;
+    UIDocumentInteractionController *interaction = [UIDocumentInteractionController interactionControllerWithURL:file];
+    self.attachmentInteraction = interaction;
+    CGRect anchor = CGRectMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds), 1, 1);
+    if (view.window && [interaction presentOpenInMenuFromRect:anchor inView:view animated:YES]) {
+      resolve(nil);
+    } else {
+      self.attachmentInteraction = nil;
+      dispatch_async(self.methodQueue, ^{ [files removeItemAtURL:directory error:NULL]; });
+      reject(@"MAIL_OPEN_IN", @"No application can open the attachment", nil);
+    }
+  });
 }
 
 RCT_EXPORT_METHOD(releaseAttachment:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
@@ -676,6 +886,7 @@ RCT_EXPORT_METHOD(prepareReply:(NSString *)path resolver:(RCTPromiseResolveBlock
 RCT_EXPORT_METHOD(close:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
   [self clearPreview];
+  [self cancelOfflineDownload];
   NSURLSession *session = self.session;
   if (!session) {
     resolve(@YES);

@@ -6,9 +6,6 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.AtomicFile
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -20,10 +17,13 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.uimanager.ViewManager
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.JavaNetCookieJar
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -31,6 +31,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.Response
+import okio.Buffer
+import okio.BufferedSource
 import okio.buffer
 import okio.sink
 import java.io.File
@@ -40,14 +42,9 @@ import java.net.CookiePolicy
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
-import java.security.KeyStore
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 class MailTransportPackage : ReactPackage {
     override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
@@ -60,12 +57,16 @@ class MailTransportPackage : ReactPackage {
 private class MailTransport(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private data class OutgoingFile(val file: File, val name: String)
     private val executor = Executors.newSingleThreadExecutor()
+    private val offlineExecutor = Executors.newSingleThreadExecutor()
     private val previewDirectory = File(context.cacheDir, "mail-preview")
     private val openInDirectory = File(context.cacheDir, "mail-open-in")
     private val outgoingDirectory = File(context.cacheDir, "mail-outgoing")
     private val outgoingFiles = mutableMapOf<String, OutgoingFile>()
     private var picker: Promise? = null
-    private val savedSignIn = AtomicFile(File(context.noBackupFilesDir, "mail-sign-in"))
+    private val savedSignIn = MailEncryptedFile(File(context.noBackupFilesDir, "mail-sign-in"), "com.mpeiapp.mail.sign-in")
+    private val offline = MailOfflineStorage(context.noBackupFilesDir)
+    private var offlinePaths: Set<String> = emptySet()
+    private var offlineCall: Pair<String, Call>? = null
     private var session: OkHttpClient? = null
     private var pdfFile: File? = null
     private var pdfPageFile: File? = null
@@ -197,12 +198,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     @ReactMethod
     fun loadSignInPreference(promise: Promise) = executor.execute {
         try {
-            val encrypted = savedSignIn.readFully()
-            require(encrypted.size > SIGN_IN_IV_BYTES)
-            val key = keyStore().getKey(SIGN_IN_KEY, null) as SecretKey
-            val cipher = Cipher.getInstance(SIGN_IN_CIPHER)
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, encrypted, 0, SIGN_IN_IV_BYTES))
-            promise.resolve(cipher.doFinal(encrypted, SIGN_IN_IV_BYTES, encrypted.size - SIGN_IN_IV_BYTES).toString(Charsets.UTF_8))
+            promise.resolve(savedSignIn.read().toString(Charsets.UTF_8))
         } catch (_: FileNotFoundException) {
             promise.resolve(null)
         } catch (_: Exception) {
@@ -213,34 +209,103 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     @ReactMethod
     fun saveSignInPreference(value: String, promise: Promise) = executor.execute {
         try {
-            val key = keyStore().getKey(SIGN_IN_KEY, null) as? SecretKey ?: KeyGenerator
-                .getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-                .apply {
-                    init(KeyGenParameterSpec.Builder(SIGN_IN_KEY, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                        .build())
-                }.generateKey()
-            val cipher = Cipher.getInstance(SIGN_IN_CIPHER)
-            cipher.init(Cipher.ENCRYPT_MODE, key)
-            require(cipher.iv.size == SIGN_IN_IV_BYTES)
-            val encrypted = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-            val output = savedSignIn.startWrite()
-            try {
-                output.write(encrypted)
-                savedSignIn.finishWrite(output)
-            } catch (error: Exception) {
-                savedSignIn.failWrite(output)
-                throw error
-            }
-            check(savedSignIn.readFully().contentEquals(encrypted))
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            savedSignIn.write(bytes)
+            check(savedSignIn.read().contentEquals(bytes))
             promise.resolve(null)
         } catch (_: Exception) {
             promise.reject("MAIL_STORAGE", "Could not save the mail sign-in preference")
         }
     }
 
-    private fun keyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    @ReactMethod
+    fun loadOfflineInbox(promise: Promise) = executor.execute {
+        try {
+            promise.resolve(offline.readIndex())
+        } catch (_: FileNotFoundException) {
+            promise.resolve(null)
+        } catch (_: Exception) {
+            promise.reject("MAIL_STORAGE", "Could not read the offline inbox")
+        }
+    }
+
+    @ReactMethod
+    fun saveOfflineInbox(data: String, paths: ReadableArray, promise: Promise) = executor.execute {
+        try {
+            val keep = offlinePaths(paths)
+            val saved = offline.saveIndex(data, keep)
+            offlinePaths = keep.toSet()
+            if (offlineCall?.first?.let { it !in offlinePaths } == true) cancelOfflineDownload()
+            promise.resolve(Arguments.fromList(saved))
+        } catch (_: Exception) {
+            promise.reject("MAIL_STORAGE", "Could not save the offline inbox")
+        }
+    }
+
+    @ReactMethod
+    fun offlineAttachmentPaths(paths: ReadableArray, promise: Promise) = executor.execute {
+        resolve(promise) { Arguments.fromList(offline.available(offlinePaths(paths))) }
+    }
+
+    private fun offlinePaths(paths: ReadableArray) = (0 until paths.size()).mapNotNull(paths::getString)
+        .filter { it.startsWith("/owa/attachment.ashx?") && it.length <= 8192 }
+
+    @ReactMethod
+    fun cacheOfflineAttachment(path: String, promise: Promise) = executor.execute {
+        val active = session
+        if (active == null || path !in offlinePaths || offlineCall != null) {
+            promise.reject("MAIL_REQUEST", "Offline attachment unavailable")
+            return@execute
+        }
+        val call = active.newCall(attachmentRequest(path))
+        offlineCall = path to call
+        offlineExecutor.execute {
+            val result = runCatching {
+                attachmentResponse(call).use { response ->
+                    val body = response.body ?: error("Empty attachment")
+                    val source = body.source()
+                    if (body.contentLength() >= OFFLINE_ATTACHMENT_LIMIT || source.request(OFFLINE_ATTACHMENT_LIMIT)) {
+                        throw MailAttachmentTooLarge()
+                    }
+                    source.readByteArray()
+                }
+            }
+            executor.execute {
+                resolve(promise) {
+                    check(offlineCall?.second === call)
+                    offlineCall = null
+                    offline.saveAttachment(path, result.getOrThrow())
+                    null
+                }
+            }
+        }
+    }
+
+    @ReactMethod
+    fun cancelOfflineDownloads() = executor.execute { cancelOfflineDownload() }
+
+    private fun cancelOfflineDownload() {
+        offlineCall?.second?.cancel()
+        offlineCall = null
+    }
+
+    @ReactMethod
+    fun clearOfflineInbox(promise: Promise) = executor.execute {
+        offlinePaths = emptySet()
+        cancelOfflineDownload()
+        clearPreview()
+        openInDirectory.listFiles()?.forEach { it.deleteRecursively() }
+        resolve(promise) { offline.clear(); null }
+    }
+
+    @ReactMethod
+    fun discardSession(promise: Promise) = executor.execute {
+        cancelOfflineDownload()
+        session?.connectionPool?.evictAll()
+        session = null
+        clearPreview()
+        promise.resolve(null)
+    }
 
     @ReactMethod
     fun open(form: String, promise: Promise) = executor.execute {
@@ -339,6 +404,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
 
     @ReactMethod
     fun close(promise: Promise) = executor.execute {
+        cancelOfflineDownload()
         val active = session
         session = null
         clearPreview()
@@ -373,56 +439,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
             try {
                 downloadAttachment(path).use { response ->
                     val body = response.body ?: error("Empty attachment")
-                    val contentType = body.contentType()
-                    val mime = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
-                    val allowed = when (kind) {
-                        "image" -> IMAGE_MIME_TYPES
-                        "pdf" -> setOf("application/pdf")
-                        else -> setOf("text/plain")
-                    }
-                    check(mime == null || mime == "application/octet-stream" || mime in allowed)
-                    val limit = if (kind == "text") MAX_TEXT_BYTES else MAX_ATTACHMENT_BYTES
-                    val source = body.source()
-                    if (body.contentLength() > limit || source.request(limit + 1)) {
-                        throw MailAttachmentTooLarge()
-                    }
-                    if (kind == "text") {
-                        val bytes = source.readByteArray()
-                        val windows1251 = charset("windows-1251")
-                        val declared = contentType?.charset()
-                        val selected = when {
-                            bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() &&
-                                bytes[2] == 0xBF.toByte() -> Charsets.UTF_8
-                            encoding == "windows-1251" -> windows1251
-                            else -> declared ?: Charsets.UTF_8
-                        }
-                        val text = try {
-                            selected.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
-                        } catch (error: CharacterCodingException) {
-                            if (declared != null || selected != Charsets.UTF_8) throw error
-                            String(bytes, windows1251)
-                        }
-                        check('\u0000' !in text)
-                        return@use Arguments.createMap().apply {
-                            putString("kind", "text")
-                            putString("text", text)
-                        }
-                    }
-
-                    val file = newPreviewFile(if (kind == "pdf") ".pdf" else ".image")
-                    file.sink().buffer().use { source.readAll(it) }
-                    if (kind == "pdf") {
-                        pdfFile = file
-                        renderPdfPage(0)
-                    } else {
-                        val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(file.path, dimensions)
-                        val width = dimensions.outWidth
-                        val height = dimensions.outHeight
-                        check(dimensions.outMimeType in IMAGE_MIME_TYPES && width > 0 && height > 0 &&
-                            width.toLong() * height <= MAX_IMAGE_PIXELS)
-                        imagePreview(file, width, height)
-                    }
+                    preview(body.source(), body.contentLength(), body.contentType(), kind, encoding)
                 }
             } catch (error: Exception) {
                 clearPreview()
@@ -432,7 +449,91 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod
+    fun previewOfflineAttachment(path: String, kind: String, encoding: String?, promise: Promise) = executor.execute {
+        resolve(promise) {
+            require(kind in setOf("image", "pdf", "text"))
+            clearPreview()
+            try {
+                val bytes = offline.readAttachment(path)
+                preview(Buffer().write(bytes), bytes.size.toLong(), null, kind, encoding)
+            } catch (error: Exception) {
+                clearPreview()
+                throw error
+            }
+        }
+    }
+
+    private fun preview(source: BufferedSource, length: Long, contentType: MediaType?, kind: String, encoding: String?): Any {
+        val allowed = when (kind) {
+            "image" -> IMAGE_MIME_TYPES
+            "pdf" -> setOf("application/pdf")
+            else -> setOf("text/plain")
+        }
+        val mime = contentType?.let { "${it.type}/${it.subtype}" }
+        check(mime == null || mime == "application/octet-stream" || mime in allowed)
+        val limit = if (kind == "text") MAX_TEXT_BYTES else MAX_ATTACHMENT_BYTES
+        if (length > limit || source.request(limit + 1)) throw MailAttachmentTooLarge()
+        if (kind == "text") {
+            val bytes = source.readByteArray()
+            val windows1251 = charset("windows-1251")
+            val declared = contentType?.charset()
+            val selected = when {
+                bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() &&
+                    bytes[2] == 0xBF.toByte() -> Charsets.UTF_8
+                encoding == "windows-1251" -> windows1251
+                else -> declared ?: Charsets.UTF_8
+            }
+            val text = try {
+                selected.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+            } catch (error: CharacterCodingException) {
+                if (declared != null || selected != Charsets.UTF_8) throw error
+                String(bytes, windows1251)
+            }
+            check('\u0000' !in text)
+            return Arguments.createMap().apply {
+                putString("kind", "text")
+                putString("text", text)
+            }
+        }
+        val file = newPreviewFile(if (kind == "pdf") ".pdf" else ".image")
+        file.sink().buffer().use { source.readAll(it) }
+        if (kind == "pdf") {
+            pdfFile = file
+            return renderPdfPage(0)
+        }
+        val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, dimensions)
+        val width = dimensions.outWidth
+        val height = dimensions.outHeight
+        check(dimensions.outMimeType in IMAGE_MIME_TYPES && width > 0 && height > 0 &&
+            width.toLong() * height <= MAX_IMAGE_PIXELS)
+        return imagePreview(file, width, height)
+    }
+
+    @ReactMethod
     fun openAttachmentInApp(path: String, name: String, promise: Promise) = executor.execute {
+        openLocalAttachment(name, promise) { file ->
+            downloadAttachment(path).use { response ->
+                val body = response.body ?: error("Empty attachment")
+                val source = body.source()
+                if (body.contentLength() > MAX_ATTACHMENT_BYTES || source.request(MAX_ATTACHMENT_BYTES + 1)) {
+                    throw MailAttachmentTooLarge()
+                }
+                file.sink().buffer().use { source.readAll(it) }
+                body.contentType()?.let { "${it.type}/${it.subtype}" }
+            }
+        }
+    }
+
+    @ReactMethod
+    fun openOfflineAttachmentInApp(path: String, name: String, promise: Promise) = executor.execute {
+        openLocalAttachment(name, promise) { file ->
+            file.writeBytes(offline.readAttachment(path))
+            null
+        }
+    }
+
+    private fun openLocalAttachment(name: String, promise: Promise, write: (File) -> String?) {
         val directory = File(openInDirectory, UUID.randomUUID().toString())
         try {
             val activity = reactApplicationContext.currentActivity ?: error("No active screen")
@@ -441,17 +542,10 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
             val file = File(directory, safeName)
             val expiresBefore = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
             openInDirectory.listFiles()?.filter { it.lastModified() < expiresBefore }?.forEach { it.deleteRecursively() }
-            val mime = downloadAttachment(path).use { response ->
-                val body = response.body ?: error("Empty attachment")
-                val source = body.source()
-                if (body.contentLength() > MAX_ATTACHMENT_BYTES || source.request(MAX_ATTACHMENT_BYTES + 1)) {
-                    throw MailAttachmentTooLarge()
-                }
-                check(directory.mkdirs())
-                file.sink().buffer().use { source.readAll(it) }
-                MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
-                    ?: body.contentType()?.let { "${it.type}/${it.subtype}" } ?: "application/octet-stream"
-            }
+            check(directory.mkdirs())
+            val declared = write(file)
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+                ?: declared ?: "application/octet-stream"
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.mail-attachments", file)
             val open = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
@@ -475,9 +569,16 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
 
     private fun downloadAttachment(path: String): Response {
         val active = session ?: error("No active mail session")
+        return attachmentResponse(active.newCall(attachmentRequest(path)))
+    }
+
+    private fun attachmentRequest(path: String): Request {
         require(path.startsWith("/owa/attachment.ashx?") && path.length <= 8192)
-        val request = Request.Builder().url(ORIGIN + path).header("Referer", ORIGIN + "/owa/").build()
-        val response = active.newCall(request).execute()
+        return Request.Builder().url(ORIGIN + path).header("Referer", ORIGIN + "/owa/").build()
+    }
+
+    private fun attachmentResponse(call: Call): Response {
+        val response = call.execute()
         if (response.isSuccessful) return response
         val status = if (response.code == 440 || isLogonPage(redirectTarget(response))) 401 else response.code
         response.close()
@@ -556,7 +657,7 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         target?.encodedPath.equals("/CookieAuth.dll", ignoreCase = true) &&
             target?.encodedQuery?.startsWith("GetLogon", ignoreCase = true) == true
 
-    private fun resolve(promise: Promise, read: () -> Any) {
+    private fun resolve(promise: Promise, read: () -> Any?) {
         try {
             promise.resolve(read())
         } catch (error: MailHttpError) {
@@ -586,13 +687,11 @@ private class MailTransport(context: ReactApplicationContext) : ReactContextBase
         private const val MAX_OUTGOING_BYTES = 10L * 1024 * 1024
         private const val REPLY_PATH = "/owa/?ae=PreFormAction&t=IPM.Note&a=Reply&id="
         private val ENCODED_MESSAGE_ID = Regex("[a-zA-Z0-9._~%!-]+")
-        private const val SIGN_IN_KEY = "com.mpeiapp.mail.sign-in"
-        private const val SIGN_IN_CIPHER = "AES/GCM/NoPadding"
-        private const val SIGN_IN_IV_BYTES = 12
         private val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=UTF-8".toMediaType()
         private val HIDDEN_USER_CONTEXT = Regex("(^|&)hidcanary=[^&]*")
         private const val MAX_HTML_BYTES = 2L * 1024 * 1024
         private const val MAX_ATTACHMENT_BYTES = 12L * 1024 * 1024
+        private const val OFFLINE_ATTACHMENT_LIMIT = 12_000_000L
         private const val MAX_TEXT_BYTES = 256L * 1024
         private const val MAX_IMAGE_PIXELS = 12_000_000L
         private val IMAGE_MIME_TYPES = setOf("image/png", "image/jpeg")

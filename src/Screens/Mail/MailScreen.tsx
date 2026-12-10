@@ -13,6 +13,7 @@ import InlineBannerAd from '../../Ads/InlineBannerAd';
 import {YANDEX_INLINE_AD_PLACEMENTS} from '../../Ads/AdPlacements';
 import {useDeferredInlineAd} from '../../Ads/useDeferredInlineAd';
 import {useMailSession, type MailPreview, type MailRowDetails} from '../../Mail/MailSession';
+import {attachmentPathFor} from '../../Mail/OfflineInbox';
 import type {MailDraft} from '../../Mail/OwaCompose';
 import {isDraftsFolder, type MailAttachment, type MailMessage, type MailSummary} from '../../Mail/OwaReader';
 import {isPayslipSender, readPayslipAmount} from '../../Mail/PayslipMail';
@@ -58,7 +59,9 @@ function MailEntry({navigation, focused, error, openWebMail}: {
           </View>
           <Text style={[styles.heading, {color: colors.text}]}>Почта ОСЭП МЭИ</Text>
         </View>
-        {legacy ? <>
+        {session.offline ? <Text style={[styles.body, {color: colors.text}]}>
+          Подключитесь к интернету, чтобы войти в почту и открыть письма для офлайн-доступа.
+        </Text> : <>{legacy ? <>
           <View style={styles.legacyCounter}>
             <Text style={[styles.body, {color: colors.text}]}>Непрочитанных писем</Text>
             <MailCounter value={legacy.unreadCount} unread/>
@@ -87,10 +90,10 @@ function MailEntry({navigation, focused, error, openWebMail}: {
             foregroundColor={accentForeground(colors.accent)} disabled={!login.trim() || !password || session.busy} onPress={submit}/>
         </>}
         {session.busy && !expanded && <ActivityIndicator accessibilityLabel="Загрузка почты" color={colors.textUnderline}/>}
-        {!!error && <Text accessibilityRole="alert" style={{color: colors.text}}>{error}</Text>}
+        {!!error && <Text accessibilityRole="alert" style={{color: colors.text}}>{error}</Text>}</>}
       </SeasonalExclusion>
-      {!legacy && <MailButton label="Открыть веб-почту" icon="open-in-new" quiet onPress={() => openWebMail()}/>}
-      {focused && <InlineBannerAd placement={legacy ? YANDEX_INLINE_AD_PLACEMENTS.mailLegacy : YANDEX_INLINE_AD_PLACEMENTS.mailEntry}/>}
+      {!session.offline && !legacy && <MailButton label="Открыть веб-почту" icon="open-in-new" quiet onPress={() => openWebMail()}/>}
+      {focused && !session.offline && <InlineBannerAd placement={legacy ? YANDEX_INLINE_AD_PLACEMENTS.mailLegacy : YANDEX_INLINE_AD_PLACEMENTS.mailEntry}/>}
     </ScrollView>
   );
 }
@@ -106,7 +109,7 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   const [error, setError] = React.useState('');
   const [feedback, setFeedback] = React.useState('');
   const [details, setDetails] = React.useState(() => new Map<string, MailRowDetails>());
-  const messageAd = useDeferredInlineAd(YANDEX_INLINE_AD_PLACEMENTS.mailMessage, 'screen', !!message, !!attachment || !!compose);
+  const messageAd = useDeferredInlineAd(YANDEX_INLINE_AD_PLACEMENTS.mailMessage, 'screen', !!message && !session.offline, !!attachment || !!compose);
 
   const rememberDetails = React.useCallback((id: string, value: MailRowDetails) => {
     setDetails(current => {
@@ -151,6 +154,11 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
     setError('');
     setFeedback('');
   }, [session.login]);
+  React.useEffect(() => {
+    if (!session.offline || !message || session.offlineMessages.has(message.row.id)) return;
+    closeAttachment();
+    closeMessage();
+  }, [session.offline, session.offlineMessages, message, closeAttachment, closeMessage]);
   React.useEffect(() => {
     if (!feedback) return;
     const timeout = setTimeout(() => setFeedback(''), 3500);
@@ -199,6 +207,11 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
   const inspect = async (row: MailSummary, field?: CredentialField) => {
     if (opening || session.busy) return;
     setError('');
+    if (session.offline) {
+      const cached = session.offlineMessages.get(row.id);
+      if (field && cached) copyValue(field, readPrometheusCredentials(cached.text)?.[field]);
+      return;
+    }
     const cached = details.get(row.id);
     if (cached) {
       if (field) copyValue(field, cached.prometheus?.[field]);
@@ -228,11 +241,21 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
         rememberDetails(message.row.id, {attachments: message.detail.attachments, payout: readPayslipAmount(content.text)});
       }
     } catch (failure) {
-      setError((failure as {code?: string})?.code === 'MAIL_ATTACHMENT_SIZE'
-        ? 'Файл слишком большой для просмотра в приложении.'
-        : 'Не удалось открыть вложение.');
+      if (session.offline && typeof request !== 'number') await openInAnotherApp(request.path, name);
+      else setError((failure as {code?: string})?.code === 'MAIL_ATTACHMENT_SIZE'
+        ? 'Файл слишком большой для просмотра в приложении.' : 'Не удалось открыть вложение.');
     } finally {
       setOpening(false);
+    }
+  };
+
+  const openInAnotherApp = async (path: string, name: string) => {
+    try {
+      await session.openAttachmentInApp(path, name.replace(/(\.[a-z0-9]{1,8})\s*\([^()]*\)$/i, '$1'));
+    } catch (failure) {
+      const code = (failure as {code?: string})?.code;
+      setError(code === 'MAIL_OPEN_IN' ? 'На устройстве нет приложения для открытия этого файла.'
+        : code === 'MAIL_ATTACHMENT_SIZE' ? 'Файл превышает лимит в 12 МБ.' : 'Не удалось открыть вложение.');
     }
   };
 
@@ -245,15 +268,8 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
     }
     setOpening(true);
     setError('');
-    try {
-      await session.openAttachmentInApp(downloadPath, name.replace(/(\.[a-z0-9]{1,8})\s*\([^()]*\)$/i, '$1'));
-    } catch (failure) {
-      const code = (failure as {code?: string})?.code;
-      setError(code === 'MAIL_OPEN_IN' ? 'На устройстве нет приложения для открытия этого файла.'
-        : code === 'MAIL_ATTACHMENT_SIZE' ? 'Файл превышает лимит в 12 МБ.' : 'Не удалось открыть вложение.');
-    } finally {
-      setOpening(false);
-    }
+    try { await openInAnotherApp(downloadPath, name); }
+    finally { setOpening(false); }
   };
 
   const markUnread = async () => {
@@ -286,7 +302,7 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
     }
   };
 
-  const logout = () => Alert.alert('Выйти из почты?', 'Для следующего входа потребуется снова выбрать аккаунт или ввести данные.', [
+  const logout = () => Alert.alert('Выйти из почты?', 'Сохранённые письма и вложения будут удалены с устройства. Для следующего входа потребуется снова выбрать аккаунт или ввести данные.', [
     {text: 'Отмена', style: 'cancel'},
     {text: 'Выйти', style: 'destructive', onPress: () => void session.signOut()},
   ]);
@@ -389,20 +405,20 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
             <View style={styles.detailActions}>
               <MailButton label="К списку писем" displayLabel={'К списку\nписем'} icon="arrow-left" quiet style={styles.backToList}
                 disabled={opening} onPress={closeMessage}/>
-              <MailButton label="Ответить" icon="reply-outline" style={styles.replyAction} disabled={opening || session.busy} onPress={() => {
+              {!session.offline && <MailButton label="Ответить" icon="reply-outline" style={styles.replyAction} disabled={opening || session.busy} onPress={() => {
                 setError('');
                 setCompose({reply: {id: message.row.id, sender: detail.sender || message.row.sender || 'Отправитель',
                   subject: detail.subject || message.row.subject || 'Без темы'}});
-              }}/>
+              }}/>}
               {session.canMarkUnread && <MailButton label="Пометить непрочитанным" icon="email-mark-as-unread" quiet iconOnly
                 disabled={opening || session.busy} onPress={() => void markUnread()}/>}
-              {!session.inDeleted && <MailButton label="Удалить" icon="delete-outline" quiet iconOnly
+              {!session.offline && !session.inDeleted && <MailButton label="Удалить" icon="delete-outline" quiet iconOnly
                 disabled={opening || session.busy} onPress={() => void changeDeleted()}/>}
             </View>
-            {session.inDeleted && (restoreTo ? (
+            {!session.offline && session.inDeleted && (restoreTo ? (
               <MailButton label="Восстановить" icon="restore" disabled={opening || session.busy} onPress={() => void changeDeleted()}/>
             ) : <Text style={{color: colors.text}}>Исходная папка неизвестна. Переместить письмо можно в веб-почте.</Text>)}
-            {!session.inDeleted && session.junkAction && (
+            {!session.offline && !session.inDeleted && session.junkAction && (
               <MailButton label={session.junkAction === 'notjunk' ? 'Не спам' : 'В спам'}
                 icon={session.junkAction === 'notjunk' ? 'email-check-outline' : 'email-alert-outline'} quiet style={styles.junkAction}
                 disabled={opening || session.busy} onPress={() => void changeJunk()}/>
@@ -419,15 +435,23 @@ export default function MailScreen({navigation}: {navigation: NavigationProp<Par
               <View style={[styles.divider, {backgroundColor: withOpacity(colors.text, 16)}]}/>
               <Text selectable style={[styles.body, {color: colors.text}]}>{detail.text}</Text>
               {message.prometheus && <PrometheusActions credentials={message.prometheus}
-                copy={field => { setError(''); copyValue(field, message.prometheus?.[field]); }} open={openPrometheus} animate={focused}/>}
+                copy={field => { setError(''); copyValue(field, message.prometheus?.[field]); }}
+                open={session.offline ? undefined : openPrometheus} animate={focused}/>}
             </View>
             {detail.attachments.length > 0 && (
               <View style={[styles.card, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 18)}]}>
                 <Text style={[styles.subheading, {color: colors.text}]}>Вложения</Text>
-                {detail.attachments.map((file, index) => (
-                  <MailButton key={index} icon={fileIcon(file.name)} label={file.name} endIcon={file.preview ? 'chevron-right' : 'open-in-new'}
-                    disabled={opening || session.busy} onPress={() => void selectAttachment(file)}/>
-                ))}
+                {detail.attachments.map((file, index) => {
+                  const path = attachmentPathFor(file);
+                  if (session.offline && (!path || !session.offlineAttachmentPaths.has(path))) {
+                    return <View key={index} style={styles.sender}>
+                      <MailIcon name={fileIcon(file.name)} color={colors.textUnderline}/>
+                      <Text style={[styles.senderName, {color: colors.text}]}>{file.name} · Недоступно без интернета</Text>
+                    </View>;
+                  }
+                  return <MailButton key={index} icon={fileIcon(file.name)} label={file.name} endIcon={file.preview ? 'chevron-right' : 'open-in-new'}
+                    disabled={opening || session.busy} onPress={() => void selectAttachment(file)}/>;
+                })}
               </View>
             )}
             {messageAd.banner}

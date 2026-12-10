@@ -1,10 +1,10 @@
 import type {BARSSchedule, ScheduleTarget} from '../API/DataTypes';
+import {OfflineCachePreference} from '../Common/OfflineCachePreference';
 
 const PREFERENCE_KEY = 'favoriteScheduleCaching';
 const CACHE_PREFIX = 'schedule.';
 const cacheKey = ({type, id}: ScheduleTarget) => `${CACHE_PREFIX}${type}:${id}`;
 
-type Preference = 'automatic' | 'off' | 'allowLowStorage';
 type DiskSpace = {freeSpace: number; totalSpace: number};
 type Storage = {
   getString(key: string): string | undefined;
@@ -16,60 +16,29 @@ type Storage = {
 export type CachedFavoriteSchedule = Readonly<{schedule: BARSSchedule; updatedAt: number}>;
 
 export class FavoriteScheduleCache {
-  private preference: Preference = 'automatic';
-  private snapshot = {enabled: true, lowStorage: false};
-  private listeners = new Set<() => void>();
-  private spaceCheck?: Promise<void>;
+  private readonly preference: OfflineCachePreference;
   private writeVersion = 0;
+  readonly getSnapshot: OfflineCachePreference['getSnapshot'];
+  readonly subscribe: OfflineCachePreference['subscribe'];
+  readonly refreshStorage: OfflineCachePreference['refreshStorage'];
 
-  constructor(private readonly storage: Storage, private readonly readDiskSpace: () => Promise<DiskSpace>) {
-    try {
-      const saved = storage.getString(PREFERENCE_KEY);
-      if (saved === 'off' || saved === 'allowLowStorage') this.preference = saved;
-    } catch { /* Start with the automatic policy if preferences are unavailable. */ }
-    this.updateSnapshot(false);
+  constructor(private readonly storage: Storage, readDiskSpace: () => Promise<DiskSpace>) {
+    this.preference = new OfflineCachePreference(storage, PREFERENCE_KEY, readDiskSpace);
+    this.getSnapshot = this.preference.getSnapshot;
+    this.subscribe = this.preference.subscribe;
+    this.refreshStorage = this.preference.refreshStorage;
   }
 
-  getSnapshot = () => this.snapshot;
   getWriteVersion = () => this.writeVersion;
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  };
-
-  private updateSnapshot(lowStorage: boolean) {
-    const enabled = this.preference !== 'off' && (!lowStorage || this.preference === 'allowLowStorage');
-    if (enabled === this.snapshot.enabled && lowStorage === this.snapshot.lowStorage) return;
-    this.snapshot = {enabled, lowStorage};
-    for (const listener of this.listeners) listener();
-  }
-
-  private savePreference(preference: Preference) {
-    this.preference = preference;
-    try { this.storage.set(PREFERENCE_KEY, preference); }
-    catch { console.warn('Favorite schedule cache preference could not be saved.'); }
-  }
-
-  refreshStorage = (): Promise<void> => {
-    this.spaceCheck ??= Promise.resolve().then(this.readDiskSpace).then(({freeSpace, totalSpace}) => {
-      if (!Number.isFinite(totalSpace) || !Number.isFinite(freeSpace) || totalSpace <= 0 || freeSpace < 0 || freeSpace > totalSpace) return;
-      const lowStorage = freeSpace * 10 < totalSpace;
-      if (!lowStorage && this.preference === 'allowLowStorage') this.savePreference('automatic');
-      this.updateSnapshot(lowStorage);
-    }, () => { /* Keep the last reading on measurement failure. */ }).finally(() => { this.spaceCheck = undefined; });
-    return this.spaceCheck;
-  };
 
   setEnabled = (enabled: boolean) => {
     this.writeVersion++;
-    const preference = this.snapshot.lowStorage ? 'allowLowStorage' : 'automatic';
-    this.savePreference(enabled ? preference : 'off');
+    this.preference.setEnabled(enabled);
     if (!enabled) this.retainFavorites([]);
-    this.updateSnapshot(this.snapshot.lowStorage);
   };
 
   retainFavorites(favorites: readonly ScheduleTarget[]) {
-    const keys = new Set(this.preference === 'off' ? [] : favorites.map(cacheKey));
+    const keys = new Set(this.preference.isOff() ? [] : favorites.map(cacheKey));
     try {
       for (const key of this.storage.getAllKeys()) {
         if (key.startsWith(CACHE_PREFIX) && !keys.has(key)) this.storage.remove(key);
@@ -84,7 +53,7 @@ export class FavoriteScheduleCache {
   }
 
   read(target: ScheduleTarget): CachedFavoriteSchedule | undefined {
-    if (this.preference === 'off') return undefined;
+    if (this.preference.isOff()) return undefined;
     try {
       const copy = JSON.parse(this.storage.getString(cacheKey(target)) ?? 'null') as
         (CachedFavoriteSchedule & {version: number}) | null;
@@ -100,9 +69,9 @@ export class FavoriteScheduleCache {
   }
 
   async save(target: ScheduleTarget, copy: CachedFavoriteSchedule, writeVersion = this.writeVersion) {
-    if (writeVersion !== this.writeVersion || this.preference === 'off') return;
+    if (writeVersion !== this.writeVersion || this.preference.isOff()) return;
     await this.refreshStorage();
-    if (writeVersion !== this.writeVersion || !this.snapshot.enabled) return;
+    if (writeVersion !== this.writeVersion || !this.getSnapshot().enabled) return;
     const previous = this.read(target);
     if (previous && previous.updatedAt > copy.updatedAt) return;
     try { this.storage.set(cacheKey(target), JSON.stringify({version: 1, ...copy})); }

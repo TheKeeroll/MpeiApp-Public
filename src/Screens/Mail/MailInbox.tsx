@@ -7,7 +7,7 @@ import StickyBannerSlot from '../../Ads/StickyBannerSlot';
 import {useMailSession, type MailRowDetails} from '../../Mail/MailSession';
 import {isDeletedFolder, isDraftsFolder, isInboxFolder, isJunkFolder, type MailFolder, type MailSummary} from '../../Mail/OwaReader';
 import {isPayslipSender} from '../../Mail/PayslipMail';
-import {isPrometheusSender} from '../../Mail/PrometheusMail';
+import {isPrometheusSender, readPrometheusCredentials} from '../../Mail/PrometheusMail';
 import {withOpacity, type CustomTheme} from '../../Themes/Themes';
 import AnimatedActionButton from '../CommonComponents/AnimatedActionButton';
 import {accentForeground, FileBadge, MailButton, MailIcon, type MailIconName} from './MailControls';
@@ -31,7 +31,7 @@ const payoutNumber = new Intl.NumberFormat('ru-RU', {minimumFractionDigits: 2, m
 export function PrometheusActions({credentials, copy, open, disabled, animate}: {
   credentials?: MailRowDetails['prometheus'];
   copy: (field: CredentialField) => void;
-  open: () => void;
+  open?: () => void;
   disabled?: boolean;
   animate: boolean;
 }) {
@@ -44,8 +44,8 @@ export function PrometheusActions({credentials, copy, open, disabled, animate}: 
         <MailButton label="Копировать пароль" icon="lock-outline" style={styles.copyButton}
           disabled={disabled || (credentials !== undefined && !credentials.password)} onPress={() => copy('password')}/>
       </View>
-      <AnimatedActionButton title="Перейти в Прометей" icon="torch" visible={animate} disabled={disabled}
-        foregroundColor={accentForeground(colors.accent)} style={styles.portal} onPress={open}/>
+      {open && <AnimatedActionButton title="Перейти в Прометей" icon="torch" visible={animate} disabled={disabled}
+        foregroundColor={accentForeground(colors.accent)} style={styles.portal} onPress={open}/>}
     </View>
   );
 }
@@ -58,7 +58,7 @@ function MailRow({row, details, disabled, animate, onOpen, onInspect, onCopy, on
   onOpen: () => void;
   onInspect: () => void;
   onCopy: (field: CredentialField) => void;
-  onPrometheus: () => void;
+  onPrometheus?: () => void;
 }) {
   const {colors} = useTheme<CustomTheme>();
   const prometheus = isPrometheusSender(row.sender) || !!details?.prometheus;
@@ -96,7 +96,7 @@ function MailRow({row, details, disabled, animate, onOpen, onInspect, onCopy, on
             <MailButton label="Показать типы вложений" icon="paperclip" iconOnly quiet disabled={disabled} onPress={onInspect}/>)}
         </View>
       )}
-      {prometheus && <View style={styles.rowActions}><PrometheusActions credentials={details?.prometheus}
+      {prometheus && (onPrometheus || details?.prometheus) && <View style={styles.rowActions}><PrometheusActions credentials={details?.prometheus}
         copy={onCopy} open={onPrometheus} disabled={disabled} animate={animate}/></View>}
       {payslip && <View style={styles.rowActions}>
         {details?.payout !== undefined ? (
@@ -126,7 +126,8 @@ export default function MailInbox({active, opening, details, rememberDetails, op
   markAllRead: () => void;
 }) {
   const {colors} = useTheme<CustomTheme>();
-  const {login, folders, folderId, messages, pagination, busy, enrichRow, selectFolder, selectPage, refresh} = useMailSession();
+  const {login, folders, folderId, messages, pagination, busy, offline, offlineMessages,
+    enrichRow, selectFolder, selectPage, refresh} = useMailSession();
   const [foldersOpen, setFoldersOpen] = React.useState(false);
   const [visible, setVisible] = React.useState<ReadonlySet<string>>(() => new Set());
   const onViewableItemsChanged = React.useRef<NonNullable<FlatListProps<MailSummary>['onViewableItemsChanged']>>(({viewableItems}) =>
@@ -134,7 +135,7 @@ export default function MailInbox({active, opening, details, rememberDetails, op
   const viewabilityConfig = React.useRef({itemVisiblePercentThreshold: 25}).current;
 
   React.useEffect(() => {
-    if (!active || busy || opening) return;
+    if (!active || busy || opening || offline) return;
     const remaining = messages.filter(row => visible.has(row.id) && !row.unread && !details.has(row.id)
       && (row.hasAttachments || isPrometheusSender(row.sender) || isPayslipSender(row.sender, row.subject)));
     let cancelled = false;
@@ -151,7 +152,8 @@ export default function MailInbox({active, opening, details, rememberDetails, op
     };
     schedule();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [active, busy, details, enrichRow, messages, opening, rememberDetails, visible]);
+  }, [active, busy, details, enrichRow, messages, offline, opening, rememberDetails, visible]);
+  React.useEffect(() => { if (offline) setFoldersOpen(false); }, [offline]);
 
   const disabled = busy || opening;
   const currentFolder = folders.find(folder => folderId ? folder.id === folderId : isInboxFolder(folder.name));
@@ -159,7 +161,7 @@ export default function MailInbox({active, opening, details, rememberDetails, op
   const page = pagination?.page ?? 1;
   const pages = pagination?.pages ?? [page];
   const pageCount = pages[pages.length - 1];
-  const modalOpen = active && foldersOpen;
+  const modalOpen = active && foldersOpen && !offline;
 
   return (
     <View style={styles.inbox}>
@@ -167,10 +169,15 @@ export default function MailInbox({active, opening, details, rememberDetails, op
         <View style={styles.account}>
           <MailIcon name="account-circle-outline" color={colors.textUnderline} size={18}/>
           <Text numberOfLines={1} style={[styles.accountName, {color: colors.text}]}>{login}</Text>
-          <MailButton label="Написать письмо" icon="email-plus-outline" iconOnly quiet disabled={disabled} onPress={compose}/>
+          {!offline && <MailButton label="Написать письмо" icon="email-plus-outline" iconOnly quiet disabled={disabled} onPress={compose}/>}
           <MailButton label="Выйти из почты" icon="logout" quiet disabled={disabled} onPress={logout}/>
         </View>
-        <View style={styles.toolbarRow}>
+        {offline ? (
+          <View style={styles.offlineNotice}>
+            <MailIcon name="cloud-off-outline" color={colors.textUnderline} size={20}/>
+            <Text style={[styles.offlineLabel, {color: colors.text}]}>Без интернета · Сохранённые письма</Text>
+          </View>
+        ) : <View style={styles.toolbarRow}>
           <MailButton label={folderName} icon={folderIcon(folderName)} endIcon="chevron-down" counter={folderCounter(currentFolder)}
             expanded={modalOpen} disabled={disabled || !folders.length} style={styles.folder}
             onPress={() => setFoldersOpen(true)}/>
@@ -182,25 +189,33 @@ export default function MailInbox({active, opening, details, rememberDetails, op
             <MailButton label="Следующая страница" icon="chevron-right" iconOnly quiet
               disabled={disabled || !pages.includes(page + 1)} onPress={() => void selectPage(page + 1)}/>
           </View>}
-        </View>
-        {isInboxFolder(folderName) && (currentFolder?.count ?? 0) > 1 && (
+        </View>}
+        {!offline && isInboxFolder(folderName) && (currentFolder?.count ?? 0) > 1 && (
           <MailButton label="Отметить все как прочитанные" icon="email-check-outline" quiet disabled={disabled}
             onPress={markAllRead}/>
         )}
       </View>
-      <FlatList key={`${folderId ?? 'inbox'}:${page}`} data={messages} keyExtractor={row => row.id}
+      <FlatList key={offline ? 'offline' : `${folderId ?? 'inbox'}:${page}`} data={messages} keyExtractor={row => row.id}
         style={styles.list} contentContainerStyle={styles.listContent} extraData={details}
-        refreshing={busy} onRefresh={() => void refresh()}
+        refreshing={busy} onRefresh={offline ? undefined : () => void refresh()}
         onViewableItemsChanged={onViewableItemsChanged} viewabilityConfig={viewabilityConfig}
         ListEmptyComponent={busy ? <ActivityIndicator color={colors.textUnderline} style={styles.empty}/> :
           <View style={styles.empty}>
             <MailIcon name="email-open-outline" color={colors.textUnderline} size={36}/>
-            <Text style={[styles.emptyLabel, {color: colors.text}]}>В этой папке нет писем</Text>
+            <Text style={[styles.emptyLabel, {color: colors.text}]}>
+              {offline ? 'Нет сохранённых писем. Откройте входящее письмо при подключении к интернету, чтобы сохранить его.' : 'В этой папке нет писем'}
+            </Text>
           </View>}
-        renderItem={({item}) => <MailRow row={item} details={details.get(item.id)} disabled={disabled}
-          animate={active && visible.has(item.id)} onOpen={() => openMessage(item)} onInspect={() => inspect(item)}
-          onCopy={field => copy(item, field)} onPrometheus={openPrometheus}/>}/>
-      {active && <StickyBannerSlot placement={YANDEX_STICKY_AD_PLACEMENTS.mailInbox}/>}
+        renderItem={({item}) => {
+          const cached = offline ? offlineMessages.get(item.id) : undefined;
+          const rowDetails = cached ? {attachments: cached.attachments, payout: details.get(item.id)?.payout,
+            prometheus: isPrometheusSender(item.sender) || isPrometheusSender(cached.sender)
+              ? readPrometheusCredentials(cached.text) : undefined} : details.get(item.id);
+          return <MailRow row={item} details={rowDetails} disabled={disabled}
+            animate={active && visible.has(item.id)} onOpen={() => openMessage(item)} onInspect={() => inspect(item)}
+            onCopy={field => copy(item, field)} onPrometheus={offline ? undefined : openPrometheus}/>;
+        }}/>
+      {active && !offline && <StickyBannerSlot placement={YANDEX_STICKY_AD_PLACEMENTS.mailInbox}/>}
 
       <Modal visible={modalOpen} transparent animationType="fade" onRequestClose={() => setFoldersOpen(false)}>
         <View style={styles.dialog}>
@@ -230,6 +245,8 @@ const styles = StyleSheet.create({
   toolbar: {width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 14, paddingBottom: 10, borderBottomWidth: 1},
   account: {flexDirection: 'row', alignItems: 'center', gap: 7},
   accountName: {flex: 1, fontSize: 14, fontWeight: '600'},
+  offlineNotice: {flexDirection: 'row', alignItems: 'center', gap: 7},
+  offlineLabel: {flexShrink: 1},
   toolbarRow: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8},
   folder: {flexGrow: 1, flexBasis: 148},
   pageControl: {flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 15},
@@ -255,7 +272,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6, paddingHorizontal: 11, borderRadius: 12},
   payoutText: {fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums']},
   empty: {alignItems: 'center', gap: 12, paddingVertical: 44},
-  emptyLabel: {fontSize: 16, textAlign: 'center'},
+  emptyLabel: {fontSize: 16, textAlign: 'center', maxWidth: 420},
   dialog: {flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24},
   folderMenu: {width: '100%', maxWidth: 440, maxHeight: '75%', padding: 16, borderRadius: 24, elevation: 8},
   menuHeading: {paddingHorizontal: 4, paddingBottom: 12, fontWeight: '700', fontSize: 21},
