@@ -1,10 +1,13 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import {Alert, Linking} from 'react-native';
-import type {MailSummary} from '../src/Mail/OwaReader';
+import type {MailMessage, MailSummary} from '../src/Mail/OwaReader';
 
 let mockBarsLoggedIn = false;
 let mockMailLogin: string | undefined;
+let mockOffline = false;
+let mockOfflineMessages = new Map<string, MailMessage>();
+let mockOfflineAttachments = new Set<string>();
 const mockSignIn = jest.fn();
 const mockRead = jest.fn();
 const mockSend = jest.fn();
@@ -35,6 +38,9 @@ jest.mock('../src/Mail/MailSession', () => ({
     barsLoggedIn: mockBarsLoggedIn,
     busy: false,
     login: mockMailLogin,
+    offline: mockOffline,
+    offlineMessages: mockOfflineMessages,
+    offlineAttachmentPaths: mockOfflineAttachments,
     signIn: mockSignIn,
     folders: mockFolders,
     folderId: mockFolderId,
@@ -57,8 +63,8 @@ jest.mock('../src/Mail/MailSession', () => ({
 jest.mock('../src/Screens/CommonComponents/DrawerHeader', () => ({NavigationHeader: () => null}));
 jest.mock('../src/Screens/CommonComponents/AnimatedActionButton', () => 'AnimatedActionButton');
 jest.mock('../src/Ads/InlineBannerAd', () => 'InlineBannerAd');
-jest.mock('../src/Ads/useDeferredInlineAd', () => ({useDeferredInlineAd: (placement: string) => ({
-  banner: require('react').createElement('DeferredInlineBanner', {placement}),
+jest.mock('../src/Ads/useDeferredInlineAd', () => ({useDeferredInlineAd: (placement: string, _surface?: string, enabled = true) => ({
+  banner: enabled ? require('react').createElement('DeferredInlineBanner', {placement}) : null,
 })}));
 jest.mock('../src/Ads/StickyBannerSlot', () => 'StickyBannerSlot');
 jest.mock('react-native-webview', () => ({WebView: 'WebView'}));
@@ -79,6 +85,9 @@ describe('mail entry', () => {
 
   beforeEach(() => {
     mockMailLogin = undefined;
+    mockOffline = false;
+    mockOfflineMessages = new Map();
+    mockOfflineAttachments = new Set();
     mockMessages = [attachmentRow];
     mockFolders = [];
     mockFolderId = undefined;
@@ -172,6 +181,32 @@ describe('mail entry', () => {
       await ReactTestRenderer.act(() => tree.update(<MailScreen navigation={mockNavigation}/>));
       expect(button('Отметить все как прочитанные')).toBeUndefined();
     } finally { alert.mockRestore(); }
+  });
+
+  it('shows only local actions and identifies missing attachments when offline', async () => {
+    mockMailLogin = 'mail-fixture';
+    mockOffline = true;
+    mockFolders = [{id: 'inbox', name: 'Входящие', count: 3}];
+    const preview = {kind: 'text', path: '/owa/attachment.ashx?id=available'} as const;
+    const message = {subject: attachmentRow.subject, sender: '', text: 'Офлайн-копия письма', attachments: [
+      {name: 'available.txt', preview}, {name: 'missing.txt', downloadPath: '/owa/attachment.ashx?id=missing'},
+    ]};
+    mockOfflineMessages.set(attachmentRow.id, message);
+    mockOfflineAttachments.add(preview.path);
+    mockRead.mockResolvedValue(message);
+    mockPreviewAttachment.mockResolvedValue({kind: 'text', text: 'Офлайн-копия файла'});
+    await ReactTestRenderer.act(() => {tree = ReactTestRenderer.create(<MailScreen navigation={mockNavigation}/>);});
+    expect(button('Выйти из почты')).toBeDefined();
+    for (const label of ['Входящие', 'Написать письмо', 'Отметить все как прочитанные']) expect(button(label)).toBeUndefined();
+    expect(tree.root.findAllByProps({placement: 'stickyBannerMailInbox'})).toHaveLength(0);
+    await ReactTestRenderer.act(async () => button(attachmentRow.subject).props.onPress());
+    expect(tree.root.findByProps({children: 'Офлайн-копия письма'})).toBeDefined();
+    for (const label of ['Ответить', 'Удалить', 'missing.txt']) expect(button(label)).toBeUndefined();
+    expect(tree.root.findAllByProps({placement: 'inlineBannerMailMessage'})).toHaveLength(0);
+    expect(tree.root.findAll(node => Array.isArray(node.props.children) &&
+      node.props.children.join('') === 'missing.txt · Недоступно без интернета')).not.toHaveLength(0);
+    await ReactTestRenderer.act(async () => button('available.txt').props.onPress());
+    expect(tree.root.findByProps({children: 'Офлайн-копия файла'})).toBeDefined();
   });
 
   it('saves an attachment-only draft through the dismiss alert and mounts the composer ad separately', async () => {

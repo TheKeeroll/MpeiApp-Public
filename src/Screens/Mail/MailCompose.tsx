@@ -30,8 +30,8 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
   reply?: MailReply; draft?: MailDraft; onClose: () => void; onComplete: (action: 'send' | 'save') => void;
 }) {
   const {colors} = useTheme<CustomTheme>();
-  const {firstInbox, resolveRecipient, sendMessage, saveDraft, pickOutgoingFiles, releaseOutgoingFile} = useMailSession();
-  const inlineAd = useDeferredInlineAd(YANDEX_INLINE_AD_PLACEMENTS.mailCompose);
+  const {offline, firstInbox, resolveRecipient, sendMessage, saveDraft, pickOutgoingFiles, releaseOutgoingFile} = useMailSession();
+  const inlineAd = useDeferredInlineAd(YANDEX_INLINE_AD_PLACEMENTS.mailCompose, 'screen', !offline);
   const [recipient, setRecipient] = React.useState(draft?.recipient ?? '');
   const [subject, setSubject] = React.useState(draft?.subject ?? '');
   const [text, setText] = React.useState(draft?.text ?? '');
@@ -87,7 +87,7 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
   };
 
   const chooseRecipient = async (id: string) => {
-    if (pending.current) return;
+    if (offline || pending.current) return;
     pending.current = true;
     setWorking('lookup');
     setExpanded(false);
@@ -111,7 +111,7 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
     text !== (draft?.text ?? '') || files.length > 0;
   const canSave = dirty && (!!draft || !!recipient.trim() || !!subject.trim() || !!text.trim() || files.length > 0);
   const submit = async (action: 'send' | 'save') => {
-    if (pending.current || (action === 'send' ? !canSend : !canSave)) return;
+    if (offline || pending.current || (action === 'send' ? !canSend : !canSave)) return;
     pending.current = true;
     setWorking(action);
     setError('');
@@ -135,10 +135,10 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
       onClose();
       return;
     }
-    Alert.alert('Закрыть письмо?', 'Можно сохранить письмо в «Черновиках».', [
+    Alert.alert('Закрыть письмо?', offline ? 'Для сохранения черновика подключитесь к интернету.' : 'Можно сохранить письмо в «Черновиках».', [
       {text: 'Закрыть без сохранения', style: 'destructive', onPress: onClose},
       {text: 'Продолжить писать', style: 'cancel'},
-      {text: 'Сохранить как черновик', onPress: () => void submit('save')},
+      ...(!offline ? [{text: 'Сохранить как черновик', onPress: () => void submit('save')}] : []),
     ]);
   };
 
@@ -166,12 +166,12 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
               <TextInput testID="mail-to" theme={theme} mode="outlined" label={resolved ? 'Добавить получателя' : 'Кому'} value={recipient} onChangeText={setRecipient}
                 textColor={colors.text} autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
                 editable={!working} maxLength={254}/>
-              {!!contacts.length && <MailButton label="Получатели из входящих" icon="account-multiple-outline" quiet
+              {!offline && !!contacts.length && <MailButton label="Получатели из входящих" icon="account-multiple-outline" quiet
                 endIcon={expanded ? 'chevron-up' : 'chevron-down'} expanded={expanded} disabled={!!working} onPress={() => {
                   Keyboard.dismiss();
                   setExpanded(value => !value);
                 }}/>}
-              {expanded && <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled"
+              {expanded && !offline && <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled"
                 style={[styles.contacts, {backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 20)}]}>
                 {contacts.map(row => (
                   <Pressable key={row.id} accessibilityRole="button" accessibilityLabel={`${row.sender}, ${row.subject}`} onPress={() => void chooseRecipient(row.id)}
@@ -203,13 +203,14 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
                 onPress={() => removeFile(file.id)}/>
             </View>)}
             {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{color: colors.text}}>{error}</Text>}
-            <View style={styles.actions}>
+            {offline ? <Text style={{color: colors.text}}>Подключитесь к интернету, чтобы отправить или сохранить письмо.</Text>
+              : <View style={styles.actions}>
               <AnimatedActionButton title={working === 'send' ? 'Отправляем…' : 'Отправить'} icon="send-outline" visible={!working}
                 disabled={!!working || !canSend} foregroundColor={accentForeground(colors.accent)} style={styles.send}
                 onPress={() => void submit('send')}/>
               <MailButton label={working === 'save' ? 'Сохраняем…' : 'Сохранить как черновик'} icon="file-document-edit-outline"
                 quiet disabled={!!working || !canSave} style={styles.save} onPress={() => void submit('save')}/>
-            </View>
+            </View>}
             {inlineAd.banner}
           </ScrollView>
           </View>

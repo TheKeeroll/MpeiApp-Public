@@ -1,13 +1,13 @@
 import {useEffect, useSyncExternalStore} from 'react';
 import {AppState} from 'react-native';
-import {getFSInfo} from 'react-native-fs';
 import {createMMKV} from 'react-native-mmkv';
+import {readOfflineDiskSpace} from '../Common/OfflineCachePreference';
 import {FavoriteScheduleCache} from './FavoriteScheduleCache';
 import {ScheduleSearchLibrary} from './ScheduleSearchLibrary';
 
 let cache: FavoriteScheduleCache | undefined;
 export const getFavoriteScheduleCache = () => {
-  cache ??= new FavoriteScheduleCache(createMMKV({id: 'mpeiapp-favorite-schedules'}), getFSInfo);
+  cache ??= new FavoriteScheduleCache(createMMKV({id: 'mpeiapp-favorite-schedules'}), readOfflineDiskSpace);
   return cache;
 };
 

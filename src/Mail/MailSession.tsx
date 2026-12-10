@@ -1,5 +1,6 @@
 import React from 'react';
-import {NativeModules} from 'react-native';
+import {AppState, NativeModules} from 'react-native';
+import NetInfo, {type NetInfoState} from '@react-native-community/netinfo';
 import {URLSearchParams} from 'react-native-url-polyfill';
 import BARSAPI from '../Common/Globals';
 import {addressFromSender, confirmMailSent, mailActionRedirect, mailReplyPath, mailSendForm, newMailPath, openDraftPath,
@@ -10,6 +11,7 @@ import {isDeletedFolder, isDraftsFolder, isInboxFolder, isJunkFolder, mailPagePa
 import {isPayslipSender, readPayslipAmount} from './PayslipMail';
 import {isPrometheusSender, readPrometheusCredentials} from './PrometheusMail';
 import {attachmentDialog, moveDialogForm, openAttachmentDialog, type OutgoingFile} from './OwaDialogs';
+import {getMailOfflinePreference, OfflineInbox, type OfflineInboxTransport} from './OfflineInbox';
 
 type Credentials = {login: string; password: string};
 type SignInPreference = ({mode: 'manual'} & Credentials) | {mode: 'bars' | 'signedOut'};
@@ -19,12 +21,13 @@ export type MailPreview =
   | {kind: 'pdf'; uri: string}
   | {kind: 'text'; text: string};
 
-type Transport = {
+type Transport = Partial<OfflineInboxTransport> & {
   loadSignInPreference?: () => Promise<string | null>;
   saveSignInPreference?: (value: string) => Promise<void>;
   open: (form: string) => Promise<string>;
   get: (path: string) => Promise<string>;
   close: () => Promise<boolean>;
+  discardSession?: () => Promise<void>;
   markUnread: (path: string, form: string) => Promise<string>;
   sendMessage: (form: string) => Promise<MailSendResponse>;
   prepareReply: (path: string) => Promise<MailSendResponse>;
@@ -35,6 +38,8 @@ type Transport = {
   previewAttachment: (path: string, kind: MailAttachmentKind, encoding: string | null) => Promise<MailPreview>;
   previewPdfPage: (index: number) => Promise<MailPreview>;
   openAttachmentInApp: (path: string, name: string) => Promise<void>;
+  previewOfflineAttachment?: Transport['previewAttachment'];
+  openOfflineAttachmentInApp?: Transport['openAttachmentInApp'];
   releaseAttachment: () => Promise<void>;
 };
 export type MailRowDetails = {
@@ -52,6 +57,9 @@ type State = MailListing & {
 type Session = State & {
   barsLoggedIn: boolean;
   canMarkUnread: boolean;
+  offline: boolean;
+  offlineMessages: ReadonlyMap<string, MailMessage>;
+  offlineAttachmentPaths: ReadonlySet<string>;
   signIn: (credentials: Credentials, fromBars?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   read: (id: string) => Promise<MailMessage>;
@@ -84,6 +92,7 @@ const transport: Transport | undefined = NativeModules.MpeiMailTransport;
 const inboxPath = '/owa/';
 const messagePath = (id: string) => inboxPath + '?ae=Item&t=IPM.Note&a=Read&id=' + encodeURIComponent(id);
 const expired = (error: unknown) => (error as {code?: string})?.code === 'MAIL_HTTP_401';
+const denied = (error: unknown) => expired(error) || (error as {code?: string})?.code === 'MAIL_HTTP_403';
 const signInForm = ({login, password}: Credentials) => new URLSearchParams({
   curl: 'Z2FowaZ2F', flags: '0', forcedownlevel: '0', formdir: '2', username: login, password,
   isUtf8: '1', trusted: '0', chkBsc: '1',
@@ -162,6 +171,63 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   const preference = React.useRef<SignInPreference>({mode: 'bars'});
   const triedManualRestore = React.useRef(false);
   const [preferenceReady, setPreferenceReady] = React.useState(!transport?.loadSignInPreference);
+  const [connected, setConnected] = React.useState<boolean>();
+  const connection = React.useRef<boolean | undefined>(undefined);
+  const [offlineInbox] = React.useState(() =>
+    new OfflineInbox(transport?.loadOfflineInbox ? transport as OfflineInboxTransport : undefined));
+  const archive = React.useSyncExternalStore(offlineInbox.subscribe, offlineInbox.getSnapshot, offlineInbox.getSnapshot);
+  const offline = connected === false;
+  const barsCredentials = barsLoggedIn && !legacy ? BARSAPI.GetCreds() : undefined;
+  const barsLogin = barsCredentials?.login;
+  const previousBarsLogin = React.useRef(barsLogin);
+  const saved = preference.current;
+  const offlineLogin = preferenceReady && (saved.mode === 'manual' ? saved.login : saved.mode === 'bars' && barsLogin) || undefined;
+  const offlineEntries = offline ? offlineInbox.entriesFor(offlineLogin) : [];
+  const offlineMessages = new Map(offlineEntries.map(({row, message}) => [row.id, message]));
+  const availableOfflinePaths = offlineEntries.length ? archive.available : new Set<string>();
+
+  React.useEffect(() => {
+    let activeListener = true;
+    const update = (network: NetInfoState) => {
+      if (!activeListener) return;
+      const online = network.isConnected !== false && network.isInternetReachable !== false;
+      if (online === connection.current) return;
+      if (online && connection.current === false) {
+        triedManualRestore.current = false;
+        previousAttempt.current = undefined;
+      }
+      connection.current = online;
+      offlineInbox.setConnected(online);
+      setConnected(online);
+    };
+    const unsubscribe = NetInfo.addEventListener(update);
+    void NetInfo.fetch().then(network => {
+      if (connection.current === undefined) update(network);
+    }).catch(() => {
+      if (activeListener && connection.current === undefined) {
+        connection.current = true;
+        offlineInbox.setConnected(true);
+        setConnected(true);
+      }
+    });
+    const stopWatching = offlineInbox.watchPolicy();
+    void offlineInbox.load();
+    const storage = getMailOfflinePreference();
+    void storage.refreshStorage();
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        void storage.refreshStorage();
+        void NetInfo.fetch().then(update).catch(() => {});
+      }
+    });
+    return () => {
+      activeListener = false;
+      appState.remove();
+      stopWatching();
+      unsubscribe();
+      offlineInbox.setConnected(false);
+    };
+  }, [offlineInbox]);
 
   React.useEffect(() => {
     if (!transport?.loadSignInPreference) return;
@@ -186,6 +252,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     renewalNeeded.current = false;
     busy.current = true;
     setState({...empty, busy: true});
+    const cleanup = offlineInbox.clear();
     let confirmed = true;
     let saved = true;
     if (explicit) {
@@ -197,8 +264,10 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
       }
     }
     try {
+      await cleanup;
       await background.current?.catch(() => undefined);
-      if (transport) confirmed = await transport.close();
+      if (connection.current === false && transport?.discardSession) await transport.discardSession();
+      else if (transport) confirmed = await transport.close();
     } catch {
       confirmed = false;
     } finally {
@@ -209,13 +278,14 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
         setState({...empty, error});
       }
     }
-  }, []);
+  }, [offlineInbox]);
 
   const signOut = () => closeSession(true);
 
   const signIn = React.useCallback(async ({login, password}: Credentials, fromBars = false) => {
     login = login.trim();
-    if (!preferenceReady || busy.current || active.current || !login || !password) return;
+    const isOnline = () => connection.current === true;
+    if (!preferenceReady || !isOnline() || busy.current || active.current || !login || !password) return;
     const request = ++generation.current;
     active.current = fromBars ? 'bars' : 'manual';
     busy.current = true;
@@ -223,6 +293,8 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     try {
       if (!transport) throw new Error('Mail transport unavailable');
       const listing = parseInbox(await transport.open(signInForm({login, password})));
+      if (request !== generation.current) return;
+      await offlineInbox.useMailbox(login);
       if (request !== generation.current) return;
       credentialsInUse.current = {login, password};
       const previous = preference.current;
@@ -240,12 +312,12 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
       if (request === generation.current) setState(applyListing({...empty, login, error}, listing));
     } catch (error) {
       if (request === generation.current) {
-        await transport?.close().catch(() => {});
+        if (!isOnline() && transport?.discardSession) await transport.discardSession().catch(() => {});
+        else await transport?.close().catch(() => {});
         if (request === generation.current) {
           active.current = undefined;
-          const code = (error as {code?: string} | null)?.code;
-          const denied = code === 'MAIL_HTTP_401' || code === 'MAIL_HTTP_403';
-          setState({...empty, error: denied
+          if (denied(error) && offlineInbox.entriesFor(login).length) void offlineInbox.clear();
+          setState({...empty, error: denied(error)
             ? 'Почта отклонила вход. Проверьте логин и пароль.'
             : 'Не удалось загрузить почту. Попробуйте позже или откройте веб-почту.'});
         }
@@ -253,32 +325,35 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     } finally {
       if (request === generation.current) busy.current = false;
     }
-  }, [preferenceReady]);
+  }, [offlineInbox, preferenceReady]);
 
   React.useEffect(() => {
-    if (!barsLoggedIn) {
+    const switchedBars = !!previousBarsLogin.current && barsLogin !== previousBarsLogin.current;
+    previousBarsLogin.current = barsLogin;
+    if (!barsLogin || switchedBars) {
       previousAttempt.current = undefined;
-      if (active.current === 'bars') {
+      if (active.current === 'bars' && (!barsLoggedIn || switchedBars)) {
         void closeSession();
         return;
       }
+      if (switchedBars && preference.current.mode === 'bars') void offlineInbox.clear();
     }
-    if (!preferenceReady || busy.current || active.current) return;
+    if (!preferenceReady || connected !== true || busy.current || active.current) return;
     const saved = preference.current;
     if (saved.mode === 'manual' && !triedManualRestore.current) {
       triedManualRestore.current = true;
       void signIn(saved);
       return;
     }
-    if (saved.mode !== 'bars' || !barsLoggedIn || legacy) return;
+    if (saved.mode !== 'bars' || !barsCredentials) return;
     const credentials = BARSAPI.GetCreds();
     if (previousAttempt.current === credentials.login || !credentials.login || !credentials.password) return;
     previousAttempt.current = credentials.login;
     void signIn(credentials, true);
-  }, [barsLoggedIn, closeSession, legacy, preferenceReady, signIn, state.busy]);
+  }, [barsLoggedIn, barsLogin, closeSession, connected, legacy, offlineInbox, preferenceReady, signIn, state.busy]);
 
   const runForeground = async <T,>(task: (client: Transport, request: number) => Promise<T>, retryRead = false): Promise<T> => {
-    if (!transport || !active.current || busy.current) throw new Error('Mail session unavailable');
+    if (!transport || connection.current !== true || !active.current || busy.current) throw new Error('Mail session unavailable');
     const request = generation.current;
     busy.current = true;
     const renew = async () => {
@@ -287,7 +362,10 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
       if (!credentials || request !== generation.current) throw new Error('Mail session closed');
       await transport.close().catch(() => undefined);
       if (request !== generation.current) throw new Error('Mail session closed');
-      const listing = parseInbox(await transport.open(signInForm(credentials)));
+      const listing = await transport.open(signInForm(credentials)).then(parseInbox).catch(error => {
+        if (request === generation.current && denied(error)) void offlineInbox.clear();
+        throw error;
+      });
       if (request !== generation.current) throw new Error('Mail session closed');
       renewalNeeded.current = false;
       setState(current => ({...current, firstInbox: listing, folders: listing.folders, error: undefined}));
@@ -403,6 +481,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     } else origins.delete(id);
     if (request !== generation.current) throw new Error('Mail session closed');
     BARSAPI.mStorage?.set(deletionKey(state.login), JSON.stringify([...origins].slice(-300)));
+    void offlineInbox.remove(state.login, id);
     setState(current => applyListing(current, after, state.folderId));
   });
 
@@ -417,6 +496,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     await moveMessage(client, request, listing.unreadForm, id, sourceFolder.id, junkDestination.id);
     const result = parseInbox(await client.get(path), path);
     if (request !== generation.current || result.messages.some(row => row.id === id)) throw new Error('Move not confirmed');
+    if (state.login) void offlineInbox.remove(state.login, id);
     setState(current => applyListing(current, result, state.folderId));
   });
 
@@ -428,7 +508,12 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   });
 
   const read = async (id: string) => {
-    const updateInboxCount = !state.folderId && state.messages.some(row => row.id === id && row.unread);
+    if (offline) {
+      const cached = offlineMessages.get(id);
+      if (!cached) throw new Error('Offline message unavailable');
+      return cached;
+    }
+    const inboxRow = !state.folderId ? state.messages.find(row => row.id === id) : undefined;
     const message = await runForeground(async (client, request) => {
       const detail = parseMessage(await client.get(messagePath(id)));
       if (request !== generation.current) throw new Error('Mail session closed');
@@ -436,7 +521,8 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
       return detail;
     }, true);
     // OWA counts all unread messages, including those outside the current page.
-    if (updateInboxCount) void refresh();
+    if (inboxRow && state.login) void offlineInbox.remember(state.login, inboxRow, message);
+    if (inboxRow?.unread) void refresh();
     return message;
   };
 
@@ -625,7 +711,7 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
   const saveDraft = (outgoing: MailOutgoing) => submitMessage(outgoing, 'save');
 
   const enrichRow = React.useCallback(async (row: MailSummary) => {
-    if (!transport || !active.current || busy.current || background.current || row.unread) return undefined;
+    if (!transport || connection.current !== true || !active.current || busy.current || background.current || row.unread) return undefined;
     const client = transport;
     const request = generation.current;
     const work = (async () => {
@@ -645,18 +731,29 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     }
   }, []);
 
-  const previewAttachment = (attachment: AttachmentRequest) => runForeground(client => {
-    if (typeof attachment === 'number') return client.previewPdfPage(attachment);
-    return fetchPreview(client, attachment);
-  }, typeof attachment !== 'number');
-  const openAttachmentInApp = (path: string, name: string) =>
-    runForeground(client => client.openAttachmentInApp(path, name), true);
+  const previewAttachment = async (attachment: AttachmentRequest) => {
+    if (!offline) return runForeground(client => typeof attachment === 'number' ? client.previewPdfPage(attachment)
+      : fetchPreview(client, attachment), typeof attachment !== 'number');
+    if (typeof attachment === 'number' && transport) return transport.previewPdfPage(attachment);
+    if (typeof attachment !== 'number' && availableOfflinePaths.has(attachment.path) && transport?.previewOfflineAttachment) {
+      return transport.previewOfflineAttachment(attachment.path, attachment.kind, attachment.encoding ?? null);
+    }
+    throw new Error('Offline attachment unavailable');
+  };
+  const openAttachmentInApp = async (path: string, name: string) => {
+    if (!offline) return runForeground(client => client.openAttachmentInApp(path, name), true);
+    if (!availableOfflinePaths.has(path) || !transport?.openOfflineAttachmentInApp) throw new Error('Offline attachment unavailable');
+    return transport.openOfflineAttachmentInApp(path, name);
+  };
 
   const releaseAttachment = React.useCallback(() => {
     void transport?.releaseAttachment?.().catch(() => {});
   }, []);
 
-  return <context.Provider value={{...state, busy: state.busy || !preferenceReady, barsLoggedIn, canMarkUnread, signIn, signOut, read, markUnread,
+  const visibleState = offline ? {...empty, login: offlineLogin, messages: offlineEntries.map(entry => entry.row),
+    busy: !!offlineLogin && !archive.ready} : {...state, busy: state.busy || !preferenceReady || connected === undefined};
+  return <context.Provider value={{...visibleState, offline, offlineMessages, offlineAttachmentPaths: availableOfflinePaths,
+    barsLoggedIn, canMarkUnread: !offline && canMarkUnread, signIn, signOut, read, markUnread,
     markAllRead, inDeleted, originalFolder, changeDeleted, junkAction, changeJunk,
     enrichRow, inspectRow, resolveRecipient, sendMessage, readDraft, saveDraft, selectFolder, selectPage, previewAttachment,
     openAttachmentInApp, releaseAttachment, refresh,
