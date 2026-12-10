@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 54;
+	objectVersion = 77;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -49,6 +49,9 @@
 		D26010200000000000000014 /* ScheduleWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26010200000000000000003 /* ScheduleWidgetData.swift */; };
 		D26010200000000000000015 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D26010200000000000000004 /* PrivacyInfo.xcprivacy */; };
 		D26110100000000000000011 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26110100000000000000001 /* SceneDelegate.swift */; };
+		D26121000000000000000011 /* YandexMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = D26121000000000000000021 /* YandexMobileAds */; };
+		D26121000000000000000012 /* BigoADSYandexMobileAdsAdapters in Frameworks */ = {isa = PBXBuildFile; productRef = D26121000000000000000022 /* BigoADSYandexMobileAdsAdapters */; };
+		D26121000000000000000013 /* MyTargetYandexMobileAdsAdapters in Frameworks */ = {isa = PBXBuildFile; productRef = D26121000000000000000023 /* MyTargetYandexMobileAdsAdapters */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -139,6 +142,18 @@
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		D26121000000000000000001 /* Yandex Ads bridge sources */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = "../node_modules/yandex-mobile-ads/ios/Sources";
+			sourceTree = SOURCE_ROOT;
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
 /* Begin PBXFrameworksBuildPhase section */
 		00E356EB1AD99517003FC87E /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
@@ -152,6 +167,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				7A3EDC2EEDDA3492B7890081 /* libPods-MpeiApp.a in Frameworks */,
+				D26121000000000000000011 /* YandexMobileAds in Frameworks */,
+				D26121000000000000000012 /* BigoADSYandexMobileAdsAdapters in Frameworks */,
+				D26121000000000000000013 /* MyTargetYandexMobileAdsAdapters in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -269,6 +287,7 @@
 		83CBB9F61A601CBA00E9B192 = {
 			isa = PBXGroup;
 			children = (
+				D26121000000000000000001 /* Yandex Ads bridge sources */,
 				4951904D2C5EB92200E52D37 /* ScheduleWidgetExtension.entitlements */,
 				499B6AA829F07C94005E9A24 /* simple@3x.png */,
 				499B6AA629F07C94005E9A24 /* simple@2x.png */,
@@ -358,7 +377,15 @@
 			dependencies = (
 				49040C532C5D3DFE001822A2 /* PBXTargetDependency */,
 			);
+			fileSystemSynchronizedGroups = (
+				D26121000000000000000001 /* Yandex Ads bridge sources */,
+			);
 			name = MpeiApp;
+			packageProductDependencies = (
+				D26121000000000000000021 /* YandexMobileAds */,
+				D26121000000000000000022 /* BigoADSYandexMobileAdsAdapters */,
+				D26121000000000000000023 /* MyTargetYandexMobileAdsAdapters */,
+			);
 			productName = MpeiApp;
 			productReference = 13B07F961A680F5B00A75B9A /* MpeiApp.app */;
 			productType = "com.apple.product-type.application";
@@ -402,7 +429,7 @@
 				};
 			};
 			buildConfigurationList = 83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "MpeiApp" */;
-			compatibilityVersion = "Xcode 12.0";
+			compatibilityVersion = "Xcode 16.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -410,6 +437,10 @@
 				Base,
 			);
 			mainGroup = 83CBB9F61A601CBA00E9B192;
+			packageReferences = (
+				D26121000000000000000031 /* XCRemoteSwiftPackageReference "yandex-ads-sdk-ios" */,
+				D26121000000000000000032 /* XCRemoteSwiftPackageReference "yandex-ads-sdk-mediation-ios" */,
+			);
 			productRefGroup = 83CBBA001A601CBA00E9B192 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -1060,6 +1091,43 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		D26121000000000000000031 /* XCRemoteSwiftPackageReference "yandex-ads-sdk-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/yandexmobile/yandex-ads-sdk-ios";
+			requirement = {
+				kind = exactVersion;
+				version = 8.8.0;
+			};
+		};
+		D26121000000000000000032 /* XCRemoteSwiftPackageReference "yandex-ads-sdk-mediation-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/yandexmobile/yandex-ads-sdk-mediation-ios";
+			requirement = {
+				kind = exactVersion;
+				version = 8.8.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D26121000000000000000021 /* YandexMobileAds */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D26121000000000000000031 /* XCRemoteSwiftPackageReference "yandex-ads-sdk-ios" */;
+			productName = YandexMobileAds;
+		};
+		D26121000000000000000022 /* BigoADSYandexMobileAdsAdapters */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D26121000000000000000032 /* XCRemoteSwiftPackageReference "yandex-ads-sdk-mediation-ios" */;
+			productName = BigoADSYandexMobileAdsAdapters;
+		};
+		D26121000000000000000023 /* MyTargetYandexMobileAdsAdapters */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D26121000000000000000032 /* XCRemoteSwiftPackageReference "yandex-ads-sdk-mediation-ios" */;
+			productName = MyTargetYandexMobileAdsAdapters;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 83CBB9F71A601CBA00E9B192 /* Project object */;
 }

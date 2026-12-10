@@ -78,9 +78,9 @@ function buildDocs(root, metrics) {
 | **Разбор данных** | Отдельные HTML/JSON-парсеры; самостоятельный HTTPS-клиент расписаний с отменой и ограничением времени поиска. |
 | **Нативные возможности** | Яндекс Карты через react-native-yamap, Vision Camera для QR, геолокация и смена иконок. |
 | **Виджеты** | Android: Java, AppWidgetProvider и RemoteViews. iOS: Swift, WidgetKit, App Intents и общий App Group. |
-| **Реклама** | Yandex Mobile Ads ${deps['yandex-mobile-ads']}; медиация BIGO Ads и VK Реклама; inline, sticky и rewarded. |
+| **Реклама** | React Native-плагин Yandex Mobile Ads ${deps['yandex-mobile-ads']}; медиация BIGO Ads и VK Реклама; inline, sticky и rewarded. |
 | **DragoNet proxy** | Node.js ${node}, TypeScript, Fastify, Zod, SQLite / better-sqlite3; HTTPS и systemd на VPS. |
-| **Инструменты** | Yarn Classic и lockfiles, Metro, patch-package; Gradle для Android, CocoaPods / Xcode для iOS. |`);
+| **Инструменты** | Yarn Classic и lockfiles, Metro, patch-package; Gradle для Android, SwiftPM, CocoaPods и Xcode для iOS. |`);
   replaceBlock('tests', `Клиент: **${metrics.jest.tests} ${plural(metrics.jest.tests, 'тест', 'теста', 'тестов')} Jest в ${metrics.jest.suites} ${plural(metrics.jest.suites, 'наборе', 'наборах', 'наборах')}** — результат последнего полного успешного прогона.`);
   files['README.md'] = readme;
   return files;
