@@ -60,7 +60,7 @@ function MailEntry({navigation, focused, error, openWebMail}: {
           <Text style={[styles.heading, {color: colors.text}]}>Почта ОСЭП МЭИ</Text>
         </View>
         {session.offline ? <Text style={[styles.body, {color: colors.text}]}>
-          Подключитесь к интернету, чтобы войти в почту и открыть письма для офлайн-доступа.
+          Подключитесь к интернету, чтобы войти в почту.
         </Text> : <>{legacy ? <>
           <View style={styles.legacyCounter}>
             <Text style={[styles.body, {color: colors.text}]}>Непрочитанных писем</Text>

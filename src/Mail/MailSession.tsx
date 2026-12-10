@@ -190,7 +190,8 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
     let activeListener = true;
     const update = (network: NetInfoState) => {
       if (!activeListener) return;
-      const online = network.isConnected !== false && network.isInternetReachable !== false;
+      // The mail server can be reachable even when NetInfo's internet probe fails.
+      const online = network.isConnected !== false;
       if (online === connection.current) return;
       if (online && connection.current === false) {
         triedManualRestore.current = false;
@@ -514,12 +515,14 @@ export const MailSessionProvider: React.FC<React.PropsWithChildren<{
       return cached;
     }
     const inboxRow = !state.folderId ? state.messages.find(row => row.id === id) : undefined;
+    const reading = generation.current;
     const message = await runForeground(async (client, request) => {
       const detail = parseMessage(await client.get(messagePath(id)));
       if (request !== generation.current) throw new Error('Mail session closed');
       setUnread(id, false);
       return detail;
     }, true);
+    if (reading !== generation.current) throw new Error('Mail session closed');
     // OWA counts all unread messages, including those outside the current page.
     if (inboxRow && state.login) void offlineInbox.remember(state.login, inboxRow, message);
     if (inboxRow?.unread) void refresh();

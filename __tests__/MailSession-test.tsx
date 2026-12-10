@@ -67,6 +67,7 @@ describe('mail account selection', () => {
   afterEach(async () => await ReactTestRenderer.act(() => root?.unmount()));
 
   it('keeps a manually selected account when BARS signs in and waits after explicit mail logout', async () => {
+    jest.mocked(NetInfo.fetch).mockResolvedValueOnce({isConnected: true, isInternetReachable: false} as NetInfoState);
     await ReactTestRenderer.act(async () => {root = ReactTestRenderer.create(view(false));});
     expect(transport.open).not.toHaveBeenCalled();
     await ReactTestRenderer.act(async () => await session.signIn({login: 'mail-fixture', password: 'fixture'}));
