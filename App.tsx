@@ -113,8 +113,9 @@ const ThemedApp: React.FC = () => {
         {Platform.OS === 'android' && <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'}/>}
         <PaperProvider theme={theme}>
             <AdsProvider>
-                <App activeRoute={activeRoute}/>
-                <TokenBalanceBadge/>
+                <TokenBalanceBadge>
+                    <App activeRoute={activeRoute}/>
+                </TokenBalanceBadge>
             </AdsProvider>
         </PaperProvider>
     </NavigationContainer>;

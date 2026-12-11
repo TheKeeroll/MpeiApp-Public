@@ -27,6 +27,7 @@ import {useAds} from '../../Ads/AdsProvider';
 import DailyUsageBadge from '../../Loyalty/DailyUsageBadge';
 import {showInsufficientTokensAlert} from '../../Loyalty/LoyaltyAlerts';
 import {useLoyalty} from '../../Loyalty/LoyaltyProvider';
+import {useTokenBalanceBadgeInset} from '../../Loyalty/TokenBalanceBadge';
 
 import LoadingScreen from "../LoadingScreen/LoadingScreen.tsx";
 
@@ -182,6 +183,8 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
 
     const map = useRef<YaMap>(null);
     const insets = useSafeAreaInsets()
+    const badgeInset = useTokenBalanceBadgeInset()
+    const routeOverlayInsets = {top: insets.top + 8, right: badgeInset}
     const [targetPlace, setTargetPlace] = useState<Place | null>(null)
     const [showHowToGet, setShowHowToGet] = useState<boolean>(false)
     const [modalShown, setModalShown] = useState<Place | null>(null)
@@ -296,14 +299,12 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
     }
 
     const RouteSelector: React.FC<{routes: RouteInfo<MasstransitInfo>[], onRouteSelect:(route: RouteInfo<MasstransitInfo>)=>void}> = (props) =>{
-        const inset = useSafeAreaInsets()
-
         if(!props.routes.length) return null;
         return (
           <FlatList
             horizontal
             contentContainerStyle={{alignItems: 'center', justifyContent: 'center', flexGrow: 1}}
-            style={{width: '100%', minHeight: 60, position: 'absolute', top: inset.top, left:0}}
+            style={[Styles.routeOverlay, routeOverlayInsets, {minHeight: 60}]}
             data={props.routes.map((v)=>v.sections[0].routeInfo)}
             renderItem={({item,index}:{item: MasstransitInfo, index: number})=>
               <RouteCell key={index} index={index} routeInfo={item} onPress={(i)=>{
@@ -328,9 +329,10 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
         )
         return (
           <FadeInView
-            style={[Styles.searchExpanded, {height: selectedCategory == 'main' ? '55%' : '75%', backgroundColor: colors.surface}]}>
+            style={[Styles.searchExpanded, selectedCategory === 'main' ? Styles.categoryMenu : Styles.placeMenu,
+                {backgroundColor: colors.surface}]}>
               {
-                  <ScrollView style={{marginTop: 5, width: '100%'}} contentContainerStyle={{paddingHorizontal: 10}}>
+                  <ScrollView style={Styles.searchList} contentContainerStyle={{paddingHorizontal: 10}}>
                       {
                           selectedCategory == 'main' ?
                             CATEGORIES.map((val, key)=><Category key={key} category={val} onPress={setSelectedCategory}/>)
@@ -359,16 +361,13 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
         const isCategoryVisible = isShowCategory[props.category];
         return (
           <View style={{width: '100%', flexDirection: 'row', alignItems: 'center'}}>
-              <TouchableOpacity onPress={()=>{
-                  props.onPress(props.category)
-                  if(!isCategoryVisible){
-                      handleCategoryToggle.bind(this, props.category)}
-              }}
-                                style={[Styles.category,{backgroundColor: colors.primary}]}>
-                  <View style={{width: '25%', height: '100%', flex: .15, marginHorizontal: 8, alignItems: 'center', justifyContent: 'center'}}>
+              <TouchableOpacity onPress={() => props.onPress(props.category)}
+                                style={[Styles.categoryRow, Styles.category, {backgroundColor: colors.primary}]}>
+                  <View style={Styles.categoryIcon}>
                       <GetCategoryIcon category={props.category}/>
                   </View>
-                  <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[Styles.categoryText, {color: colors.text}]}>{props.category}</Text>
+                  <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}
+                      style={[Styles.categoryText, {color: colors.text}]}>{props.category}</Text>
               </TouchableOpacity>
               <Switch
                   value={isCategoryVisible}
@@ -384,15 +383,13 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
         const {colors} = useTheme<CustomTheme>()
         const {place} = props
         return (
-          <TouchableOpacity onPress={props.onPress.bind(this, props.place)} style={[Styles.detailedCategory,{backgroundColor: colors.primary}]}>
-              <View style={{width: '100%', height: '100%', padding: 8, justifyContent: 'center', flexDirection: 'row'}}>
-                <Avatar.Image
-                       size={25}
-                       source={GetRequire(props)}
-                       style={{maxWidth: '20%', maxHeight: '100%', margin: 8, alignSelf: 'flex-start'}}
-                />
-                <Text numberOfLines={2} adjustsFontSizeToFit={true} style={[Styles.categoryText, {flex: 1, color: colors.text}]}>{place.name}</Text>
+          <TouchableOpacity onPress={() => props.onPress(place)}
+              style={[Styles.categoryRow, Styles.detailedCategory, {backgroundColor: colors.primary}]}>
+              <View style={Styles.categoryIcon}>
+                  <Avatar.Image size={25} source={GetRequire(props)}/>
               </View>
+              <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}
+                  style={[Styles.categoryText, {color: colors.text}]}>{place.name}</Text>
           </TouchableOpacity>
         )
     }
@@ -550,17 +547,15 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
                 initialRegion={INITIAL_MAP_REGION}
                 onMapLoaded={handleMapLoaded}
                 onLayout={handleLayout}
-                onMapLongPress={(longPress) => {
-                    if(!locationAccess) return
-                    let targetPlace: Place = {
+                onMapLongPress={({nativeEvent: {lat, lon}}) => {
+                    if (!locationAccess || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+                    setModalShown({
                         category: 'Точки интереса',
                         name: 'Пользовательская точка',
-                        lat: longPress.nativeEvent?.lat, lon: longPress.nativeEvent?.lon,
-                        howToGet: `lat. ${longPress.nativeEvent?.lat}, lon. ${longPress.nativeEvent?.lon}`
-                    }
-                    setModalShown(targetPlace)
-                    }
-                }
+                        lat, lon,
+                        howToGet: `lat.\u00a0${lat.toFixed(6)}, lon.\u00a0${lon.toFixed(6)}`,
+                    });
+                }}
                 style={StyleSheet.absoluteFill}
             >
                 {mapReady && mapPoints.map((val) => (
@@ -594,8 +589,10 @@ const MapScreen: React.FC<{navigation: any, route: any}> = (props) => {
                         <Text style={{padding: 5, color: colors.text, fontSize: 18}}>Отмена</Text>
                     </TouchableOpacity>
                     {targetPlace?.howToGet && showHowToGet &&
-                        <View style={{width: '90%', minHeight: 50, borderRadius: 10, position: 'absolute', marginTop: insets.top, alignSelf: 'center', justifyContent: 'center', backgroundColor: colors.background}}>
-                            <Text numberOfLines={3} adjustsFontSizeToFit style={{padding: 5, fontWeight: 'bold', textAlign: 'center', textAlignVertical: 'center', color: colors.text}}>{targetPlace.howToGet}</Text>
+                        <View pointerEvents="none"
+                            style={[Styles.routeOverlay, Styles.routeDetails, routeOverlayInsets, {backgroundColor: colors.background}]}>
+                            <Text numberOfLines={3} adjustsFontSizeToFit minimumFontScale={0.8}
+                                style={[Styles.routeText, {color: colors.text}]}>{targetPlace.howToGet}</Text>
                         </View>
                     }
                 </Fragment>
@@ -697,28 +694,36 @@ const Styles = StyleSheet.create({
         bottom: 0,
         position: 'absolute'
     },
-    category:{
-        flex: 1,
+    categoryMenu:{maxHeight: '55%'},
+    placeMenu:{height: '75%'},
+    searchList:{width: '100%', marginTop: 5, flexGrow: 0, flexShrink: 1},
+    categoryRow:{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
         minHeight: 50,
+        paddingHorizontal: 8,
+        paddingVertical: 6,
         marginVertical: 5,
         borderRadius: 5,
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexDirection: 'row'
+    },
+    category:{
+        flex: 1,
+        minWidth: 0,
     },
     detailedCategory:{
         width: '100%',
-        minHeight: 50,
-        marginVertical: 5,
-        borderRadius: 5,
+    },
+    categoryIcon:{
+        width: 28,
         alignItems: 'center',
-        justifyContent: 'center',
-        flexDirection: 'row'
+        flexShrink: 0,
     },
     categoryText:{
-        paddingLeft: 5,
-        alignSelf: 'center',
-        textAlignVertical: 'center',
-        flex: .85
-    }
+        flex: 1,
+        minWidth: 0,
+    },
+    routeOverlay: {position: 'absolute', left: 10},
+    routeDetails: {minHeight: 50, borderRadius: 10, justifyContent: 'center', padding: 5},
+    routeText: {fontWeight: 'bold', textAlign: 'center'},
 })

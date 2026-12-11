@@ -1,6 +1,7 @@
-import React, {Fragment, useState} from "react";
+import React, {Fragment, useRef, useState} from "react";
 import {
     FlatList,
+    ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -35,38 +36,45 @@ const SemSelector: React.FC<{sems: BARSRecordBookSemester[], selectedIndex: numb
     const {colors} = useTheme<CustomTheme>()
     const {width, fontScale} = useWindowDimensions();
     const selectorHeight = Math.max(48, Math.ceil(40 * Math.min(fontScale, 1.6)));
-    const buttonWidth = Math.max(100, width * .25);
+    const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    const scrolledToSelection = useRef(false);
     return (
-        <View style={{marginVertical: 10, height: selectorHeight, width: '100%'}}>
-            <FlatList
-                ItemSeparatorComponent={()=><View style={{width: 10}}/>}
-                contentContainerStyle={{flexGrow: 1, justifyContent: 'center', paddingHorizontal: 10}}
-                horizontal={true} data={props.sems} renderItem={({item,index})=>{
-                const selected = props.selectedIndex == index
-                return(
-                    <TouchableOpacity
-                        onPress={props.onSelect.bind(this, index)}
-                        style={[Styles.semBtn, {
-                            width: buttonWidth,
-                            minHeight: selectorHeight,
-                            backgroundColor: selected ? colors.highlight : colors.primary,
-                        }]}>
-                        <Text
-                            numberOfLines={2}
-                            style={{
-                                paddingHorizontal: 8,
-                                textAlign: 'center',
-                                fontWeight: '600',
-                                color: selected ? colors.text : withOpacity(colors.text, 60),
-                            }}>
-                            {item.name}</Text>
-                    </TouchableOpacity>
-                )}}/>
+        <View style={{marginVertical: 10, width: '100%'}}>
+            <ScrollView
+                ref={list}
+                style={{flexGrow: 0}}
+                horizontal
+                onContentSizeChange={contentWidth => {
+                    if (!scrolledToSelection.current && contentWidth > width && props.selectedIndex === props.sems.length - 1) {
+                        scrolledToSelection.current = true;
+                        list.current?.scrollToEnd({animated: false});
+                    }
+                }}
+                contentContainerStyle={{flexGrow: 1, justifyContent: 'center', paddingHorizontal: 10, gap: 10}}>
+                {props.sems.map((item, index) => {
+                    const selected = props.selectedIndex === index;
+                    return (
+                        <TouchableOpacity key={item.semesterIndex}
+                            accessibilityRole="button" accessibilityState={{selected}}
+                            onPress={() => props.onSelect(index)}
+                            style={[Styles.semBtn, {
+                                minWidth: Math.max(100, width * .25),
+                                maxWidth: width - 20,
+                                minHeight: selectorHeight,
+                                backgroundColor: selected ? colors.highlight : colors.primary,
+                            }]}>
+                            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                                style={{textAlign: 'center', fontWeight: '600', color: selected ? colors.text : withOpacity(colors.text, 60)}}>
+                                {item.name}</Text>
+                        </TouchableOpacity>
+                    );
+                })}
+            </ScrollView>
         </View>
     )
 }
 
-const SemCell: React.FC<{item: BARSRecordBookDiscipline, index: number}> =
+const SemCell: React.FC<{item: BARSRecordBookDiscipline, markColumnWidth?: number}> =
     (props) =>{
     const {colors} = useTheme<CustomTheme>()
     const {dark} = useTheme()
@@ -75,16 +83,19 @@ const SemCell: React.FC<{item: BARSRecordBookDiscipline, index: number}> =
     if (_type.includes('Зачёт без оценки')) typeColor = colors.accent
     else if (_type.includes('Зачёт с оценкой')) typeColor = colors.warning
     else typeColor = colors.error
+    const mark = props.item.mark.includes('Перезачет') ? 'Перезачёт' : props.item.mark;
+    const stacked = props.markColumnWidth === undefined;
 
     return (
-        <View style={[Styles.semCellView, {backgroundColor: colors.surface}]}>
-            <View style={[Styles.infoWrapper, {backgroundColor: colors.primary}]}>
+        <View style={[Styles.semCellView, stacked && Styles.stackedCell, {backgroundColor: colors.surface}]}>
+            <View style={[Styles.infoWrapper, stacked && {flex: 0}, {backgroundColor: colors.primary}]}>
                 <View style={Styles.headView}>
                     <Text
                         style={[Styles.typeLabel, {color: withOpacity(typeColor, 80)}]}>
                         {_type}
                     </Text>
                     <Text
+                        numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
                         style={[Styles.dateLabel, {color: withOpacity(colors.text, 80)}]}>
                         {props.item.date}
                     </Text>
@@ -97,24 +108,24 @@ const SemCell: React.FC<{item: BARSRecordBookDiscipline, index: number}> =
                         </Text>
                     </View>
                     <Text
-                        style={{marginVertical: 5, paddingHorizontal: 4, color: colors.textUnderline, textAlign: 'center'}}>
+                        style={{maxWidth: '100%', marginVertical: 5, paddingHorizontal: 4, color: colors.textUnderline, textAlign: 'center'}}>
                         {props.item.teacher.name}
                     </Text>
                 </View>
             </View>
-            <View style={Styles.markWrapper}>
-                <View style={[Styles.markView,{backgroundColor: MarkToColor(props.item.mark.includes('Перезачет') ? 'Перезачёт' : props.item.mark, dark)}]}>
+            <View style={[Styles.markWrapper, stacked ? Styles.stackedMark : {width: props.markColumnWidth}]}>
+                <View style={[Styles.markView, stacked && Styles.stackedMarkView, {backgroundColor: MarkToColor(mark, dark)}]}>
                     <Text
-                        numberOfLines={2}
+                        numberOfLines={1}
                         adjustsFontSizeToFit
                         minimumFontScale={0.65}
                         style={{width: '100%', padding: 4, color: colors.text, fontSize: 14, fontWeight: 'bold', textAlign: 'center'}}>
-                        {props.item.mark.includes('Перезачет') ? 'Перезачёт' : props.item.mark}
+                        {mark}
                     </Text>
                 </View>
                 <Text
-                    numberOfLines={1}
-                    style={{width: '100%', color: withOpacity(colors.text, 80), fontSize: 12, fontWeight: '600', textAlign: 'center'}}>
+                    numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                    style={[Styles.workload, stacked && Styles.stackedWorkload, {color: withOpacity(colors.text, 80)}]}>
                     {props.item.weirdValue}
                 </Text>
             </View>
@@ -127,6 +138,11 @@ const RecordBookScreen: React.FC = () => {
     const {colors} = useTheme()
     const recordBook = useSelector((state: RootState)=>state.RecordBook)
     const insets = useSafeAreaInsets();
+    const {width, fontScale} = useWindowDimensions();
+    const cardWidth = (width - insets.left - insets.right) * 0.9;
+    const textScale = Math.max(1, fontScale);
+    const markColumnWidth = Math.max(cardWidth * 0.24, 72 * textScale);
+    const markBelow = cardWidth - markColumnWidth < 150 * textScale;
     const {getStickyReservedHeight} = useAds();
     const stickyReservedHeight = getStickyReservedHeight(AD_PLACEMENTS.recordBook);
     const contentPaddingBottom = 20 + stickyReservedHeight + insets.bottom;
@@ -143,13 +159,10 @@ const RecordBookScreen: React.FC = () => {
                 sems={recordBook.data!}/>
             <FlatList
                 style={{flex: 1, width: '100%'}}
-                contentContainerStyle={{alignItems: 'center', paddingBottom: contentPaddingBottom}}
+                contentContainerStyle={{paddingHorizontal: '5%', paddingBottom: contentPaddingBottom}}
                 ItemSeparatorComponent={()=><View style={{height: 10}}/>}
                 data={recordBook.data![semIndex]?.tests??[]}
-                renderItem={
-                    ({item, index}:{item: BARSRecordBookDiscipline, index: number})=>
-                        <SemCell item={item} index={index}/>
-                }
+                renderItem={({item}) => <SemCell item={item} markColumnWidth={markBelow ? undefined : markColumnWidth}/>}
                 ListHeaderComponent={
                     <Fragment>
                         {offline ? <View style={{alignItems: 'center', marginBottom: 20, justifyContent: 'center'}}>
@@ -197,12 +210,13 @@ const Styles = StyleSheet.create({
         alignItems: 'center'
     },
     semCellView:{
-        width: '90%',
+        width: '100%',
         flexDirection: 'row',
         alignItems: 'stretch',
         minHeight: 60,
         borderRadius: 5,
     },
+    stackedCell:{flexDirection: 'column'},
     infoWrapper:{
         flex: 1,
         minWidth: 0,
@@ -225,6 +239,7 @@ const Styles = StyleSheet.create({
     },
     dateLabel:{
         flexShrink: 0,
+        maxWidth: '100%',
         marginLeft: 'auto',
         paddingVertical: 3,
     },
@@ -239,10 +254,9 @@ const Styles = StyleSheet.create({
         justifyContent :'center'
     },
     markWrapper:{
-        width: '24%',
-        minWidth: 72,
         justifyContent: 'space-evenly',
         alignItems: 'center',
+        gap: 4,
         paddingVertical: 5,
         paddingHorizontal: 4,
     },
@@ -253,9 +267,15 @@ const Styles = StyleSheet.create({
         alignItems: 'center',
         borderRadius: 5,
     },
+    stackedMark:{flexDirection: 'row', gap: 8},
+    stackedMarkView:{width: 'auto', flex: 1},
+    workload:{width: '100%', fontSize: 12, fontWeight: '600', textAlign: 'center'},
+    stackedWorkload:{width: 'auto', maxWidth: '45%'},
     semBtn:{
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: 5,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
     }
 })

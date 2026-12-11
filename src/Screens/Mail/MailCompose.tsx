@@ -1,5 +1,5 @@
 import React from 'react';
-import {ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
 import {TextInput, useTheme} from 'react-native-paper';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {YANDEX_INLINE_AD_PLACEMENTS} from '../../Ads/AdPlacements';
@@ -30,6 +30,8 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
   reply?: MailReply; draft?: MailDraft; onClose: () => void; onComplete: (action: 'send' | 'save') => void;
 }) {
   const {colors} = useTheme<CustomTheme>();
+  const {fontScale} = useWindowDimensions();
+  const actionScale = Math.max(1, fontScale);
   const {offline, firstInbox, resolveRecipient, sendMessage, saveDraft, pickOutgoingFiles, releaseOutgoingFile} = useMailSession();
   const inlineAd = useDeferredInlineAd(YANDEX_INLINE_AD_PLACEMENTS.mailCompose, 'screen', !offline);
   const [recipient, setRecipient] = React.useState(draft?.recipient ?? '');
@@ -205,11 +207,13 @@ export default function MailCompose({reply, draft, onClose, onComplete}: {
             {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{color: colors.text}}>{error}</Text>}
             {offline ? <Text style={{color: colors.text}}>Подключитесь к интернету, чтобы отправить или сохранить письмо.</Text>
               : <View style={styles.actions}>
-              <AnimatedActionButton title={working === 'send' ? 'Отправляем…' : 'Отправить'} icon="send-outline" visible={!working}
-                disabled={!!working || !canSend} foregroundColor={accentForeground(colors.accent)} style={styles.send}
+              <AnimatedActionButton title={working === 'send' ? 'Отправляем…' : 'Отправить'} icon="send-outline" visible={!working} singleLine
+                disabled={!!working || !canSend} foregroundColor={accentForeground(colors.accent)}
+                style={[styles.send, {flexBasis: 148 * actionScale}]}
                 onPress={() => void submit('send')}/>
               <MailButton label={working === 'save' ? 'Сохраняем…' : 'Сохранить как черновик'} icon="file-document-edit-outline"
-                quiet disabled={!!working || !canSave} style={styles.save} onPress={() => void submit('save')}/>
+                quiet disabled={!!working || !canSave} style={[styles.save, {flexBasis: 172 * actionScale}]}
+                onPress={() => void submit('save')}/>
             </View>}
             {inlineAd.banner}
           </ScrollView>
@@ -233,7 +237,7 @@ const styles = StyleSheet.create({
   contact: {flexDirection: 'row', alignItems: 'center', gap: 12, padding: 11, minHeight: 52},
   message: {minHeight: 150},
   file: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  actions: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8},
-  send: {flexGrow: 1, flexBasis: 148, minHeight: 52},
-  save: {flexBasis: 172, flexGrow: 1},
+  actions: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  send: {flexGrow: 1, maxWidth: '100%', minHeight: 52},
+  save: {flexGrow: 1, maxWidth: '100%'},
 });
