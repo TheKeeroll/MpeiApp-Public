@@ -24,6 +24,7 @@ import MtIcon from "@react-native-vector-icons/material-icons/static";
 import SettingsStack from "../Settings/SettingsStack.tsx";
 import AF2Screen from "./AF2Screen";
 import {GuestScheduleStack} from "../Schedule/ScheduleStack";
+import CompactTabLabel from '../CommonComponents/CompactTabLabel';
 import MailScreen from '../Mail/MailScreen';
 import {maskSavedPassword} from "../../Login/StudentAccountState";
 import {HelpAccordion, openBarsRegistration} from '../../Login/LoginHelp';
@@ -324,14 +325,15 @@ const LoginScreen: React.FC = () => {
 
 const LoginScreenWrapper : React.FC = () => {
     const {colors} = useTheme<CustomTheme>()
-    const {width} = useWindowDimensions()
+    const {width, fontScale} = useWindowDimensions()
+    const compactTabs = width / fontScale < 350;
     return (
         <Stack.Navigator
             initialRouteName={'loginMain'}
             screenOptions={{
                 headerShown: false,
                 tabBarHideOnKeyboard: true,
-                tabBarLabelStyle: width < 350 ? {fontSize: 10} : undefined,
+                tabBarLabel: compactTabs ? CompactTabLabel : undefined,
                 tabBarStyle: {borderTopWidth: 0, backgroundColor: colors.backdrop},
             }}
         >
@@ -367,6 +369,7 @@ const LoginScreenWrapper : React.FC = () => {
                 component={GuestScheduleStack}
                 options={{
                     title: 'Расписание',
+                    tabBarAccessibilityLabel: 'Расписание',
                     tabBarActiveTintColor: colors.textUnderline,
                     tabBarIcon: ()=><FIcon name={'calendar'} adjustsFontSizeToFit size={25} style={{color: colors.text}}/>
                 }}

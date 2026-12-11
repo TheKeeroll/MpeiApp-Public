@@ -27,12 +27,13 @@ export function MailCounter({value, unread}: MailCounterProps) {
     style={[styles.counter, {backgroundColor: color, color: accentForeground(color)}]}>{value}</Text>;
 }
 
-export function MailButton({label, displayLabel, icon, endIcon, iconOnly, quiet, selected, expanded, disabled, counter, style, onPress}: {
+export function MailButton({label, displayLabel, icon, endIcon, iconOnly, singleLine, quiet, selected, expanded, disabled, counter, style, onPress}: {
   label: string;
   displayLabel?: string;
   icon?: MailIconName;
   endIcon?: MailIconName;
   iconOnly?: boolean;
+  singleLine?: boolean;
   quiet?: boolean;
   selected?: boolean;
   expanded?: boolean;
@@ -53,7 +54,8 @@ export function MailButton({label, displayLabel, icon, endIcon, iconOnly, quiet,
           backgroundColor: pressed || selected ? withOpacity(secondary, 15) : quiet ? 'transparent' : colors.surface},
         quiet && styles.quiet, iconOnly && styles.iconOnly, style]}>
       {icon && <MailIcon name={icon} color={secondary}/>}
-      {!iconOnly && <Text style={[styles.label, {color: foreground}, (endIcon || counter) && styles.wideLabel]}>{displayLabel ?? label}</Text>}
+      {!iconOnly && <Text numberOfLines={singleLine ? 1 : undefined} adjustsFontSizeToFit={singleLine} minimumFontScale={0.8}
+        style={[styles.label, {color: foreground}, (endIcon || counter) && styles.wideLabel]}>{displayLabel ?? label}</Text>}
       {counter && <MailCounter {...counter}/>}
       {endIcon && <MailIcon name={endIcon} color={secondary} size={19}/>}
     </Pressable>

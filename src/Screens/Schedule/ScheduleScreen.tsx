@@ -1,6 +1,6 @@
 import React, { Fragment, useMemo, useRef, useState } from "react";
 import { useTheme } from "react-native-paper";
-import { FlatList, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { FlatList, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import NetInfo from '@react-native-community/netinfo';
 import { NavigationHeader } from "../CommonComponents/DrawerHeader";
 import { useSelector } from "react-redux";
@@ -85,25 +85,28 @@ const DateCell: React.FC<{
         style={{
             width: props.cellWidth,
             height: props.cellHeight,
-            opacity: isEmpty ? .3 : 1,
+            opacity: isEmpty ? .45 : 1,
             borderRadius: 8,
             backgroundColor: isSelected ? colors.surface : colors.primary
         }}>
           <View
-            style={{ alignItems: 'center', justifyContent: 'space-evenly', flex: 1, opacity: isEmpty ? .3 : 1 }}>
-              <Text style={{ color: colors.text }}>{dayNameOfTheWeek}</Text>
+            style={{ alignItems: 'center', justifyContent: 'space-evenly', flex: 1 }}>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                style={{ color: colors.text }}>{dayNameOfTheWeek}</Text>
               <View style={{
                   borderRadius: 50,
-                  height: 30,
+                  height: Math.min(props.cellWidth - 4, props.cellHeight * 0.375),
                   aspectRatio: 1,
                   alignItems: 'center',
                   justifyContent: 'center',
                   backgroundColor: isToday ? colors.notification : isSelected ? withOpacity(colors.accent, 80) : colors.surface
               }}>
                   <Text
+                    numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
                     style={{ textAlign: 'center', color: isSelected ? colors.highlight : colors.text, fontWeight: isSelected ? 'bold' : 'normal', alignSelf: 'center' }}>{date.getDate()}</Text>
               </View>
-              <Text style={{ color: colors.text }}>{date.getMonthName()}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                style={{ color: colors.text }}>{date.getMonthName()}</Text>
           </View>
       </TouchableOpacity>
     )
@@ -164,6 +167,7 @@ const LessonCell: React.FC<{navigation: any, route: any, item: BARSScheduleLesso
     let {type, name, lessonIndex, place, cabinet, teacher, lessonType, group} = props.item
     const [showPlace, setShowPlace] = useState(false)
     const requestMode = typeof props.requestMode != 'undefined' || props.requestMode == true
+    const [startTime, endTime] = type === 'DINNER' ? ['12:45', '13:45'] : lessonIndex.split('-');
 
     const NoTeacher = (name: string) => {
         const sp = name.split('|')
@@ -176,20 +180,23 @@ const LessonCell: React.FC<{navigation: any, route: any, item: BARSScheduleLesso
         const eZeroM = nowDate.getMinutes().toString().length == 1 ? '0' : ''
         const eZeroH = nowDate.getHours().toString().length == 1 ? '0' : ''
         const now = [eZeroH + nowDate.getHours(), eZeroM + nowDate.getMinutes()].join(':')
-        const [start, end] = props.item.type == 'DINNER' ? ['12:45', '13:45'] : props.item.lessonIndex.split('-')
-        return start < now && now < end
+        return startTime < now && now < endTime
     }
+
+    const isNow = IsNow();
+    const timeLabel = [lessonStyles.timeLabel, {color: colors.text}];
+    const timeBadge = (
+        <View style={[lessonStyles.time, {backgroundColor: isNow ? colors.notification : colors.surface}]}>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={timeLabel}>{startTime}</Text>
+            <Text style={timeLabel}>-</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={timeLabel}>{endTime}</Text>
+        </View>
+    );
 
     if(type == 'DINNER')
         return (
-            <View style={{width: '90%', height: 100, alignItems: 'center', justifyContent: 'space-evenly', flexDirection: 'row', borderRadius: 10, backgroundColor: IsNow() ? colors.surface : colors.primary}}>
-                <View style={{width: '23%', minWidth: 78, maxWidth: 128, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch'}}>
-                    <View style={{borderRadius: 5, alignItems: 'center', justifyContent: 'center', width: '90%', minHeight: 60, paddingVertical: 3, backgroundColor: IsNow() ? colors.notification : colors.surface}}>
-                        <Text adjustsFontSizeToFit style={{fontWeight: 'bold', marginBottom: -5, color: colors.text}}>12:45</Text>
-                        <Text adjustsFontSizeToFit style={{fontWeight: 'bold', color: colors.text}}>-</Text>
-                        <Text adjustsFontSizeToFit style={{fontWeight: 'bold', marginTop: -5, color: colors.text}}>13:45</Text>
-                    </View>
-                </View>
+            <View style={{width: '90%', minHeight: 100, alignItems: 'center', justifyContent: 'space-evenly', flexDirection: 'row', borderRadius: 10, backgroundColor: isNow ? colors.surface : colors.primary}}>
+                <View style={lessonStyles.side}>{timeBadge}</View>
                 <View style={{flex: .4, alignItems: 'center', justifyContent: 'center'}}>
                     <Text style={{fontWeight: 'bold', fontSize: 25, color: colors.text}}>Обед</Text>
                 </View>
@@ -205,7 +212,8 @@ const LessonCell: React.FC<{navigation: any, route: any, item: BARSScheduleLesso
     else if (lessonType == "Лекция"){
         lessonTypeColor = colors.accent
     }
-    let _cabinet = cabinet.split('|')[0]
+    const [firstCabinet, secondCabinet] = cabinet.split('|');
+    let _cabinet = firstCabinet;
     if (_cabinet.includes("Спортзал")){
         _cabinet = "Стадион/Спортзал"
     }
@@ -221,27 +229,25 @@ const LessonCell: React.FC<{navigation: any, route: any, item: BARSScheduleLesso
         teacher_1_fullName = teacher.fullName.split('|')[0]
         teacher_2_fullName = teacher.fullName.split('|')[1]
     }
+    const room = showPlace ? (requestMode ? group : place?.split('|')[0]) : _cabinet;
+    const secondRoom = showPlace ? place?.split('|')[1] : secondCabinet;
+    const roomText = [lessonStyles.roomLabel, {color: isNow ? colors.highlight : colors.textUnderline}];
     return (
         <View style={{width: '90%', minHeight: 100, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.primary}}>
             <View style={{flexDirection: 'row', alignItems: 'stretch', width: '100%'}}>
-                <View style={{width: '23%', minWidth: 78, maxWidth: 128, alignItems: 'center', justifyContent: 'center'}}>
-                    <View style={{borderRadius: 5, marginTop: 5, alignItems: 'center', justifyContent: 'center', width: '90%', minHeight: 60, paddingVertical: 3, backgroundColor: IsNow() ? colors.notification : colors.surface}}>
-                        <Text adjustsFontSizeToFit style={{fontWeight: 'bold', marginBottom: -5, color: colors.text}}>{lessonIndex.split('-')[0]}</Text>
-                        <Text adjustsFontSizeToFit style={{fontWeight: 'bold', color: colors.text}}>-</Text>
-                        <Text adjustsFontSizeToFit style={{fontWeight: 'bold', marginTop: -5, color: colors.text}}>{lessonIndex.split('-')[1]}</Text>
-                    </View>
+                <View style={lessonStyles.side}>
+                    {timeBadge}
                     <TouchableOpacity
                         disabled={(requestMode && typeof group == "undefined") || (!requestMode && (place?.includes('-') || place?.includes('-|-') || _cabinet.includes('Стадион') || typeof place == "undefined"))}
                         // onPress={()=>setShowPlace(p=>!p)}
                         onPress={()=> {requestMode ? setShowPlace(p=>!p) : props.navigation.push('scheduleMain', createScheduleSearchParams(_cabinet, 'auditorium'))}}
-                        style={{borderRadius: 5, marginVertical: 5, alignItems: 'center', justifyContent: 'center', width: '90%', minHeight: 30, paddingVertical: 2, backgroundColor: IsNow() ? colors.notification : colors.surface}}>
-                        <Text numberOfLines={2} style={{marginHorizontal: 5, textAlign: "center" ,color: IsNow() ? colors.highlight : colors.textUnderline}}>
-                          {showPlace ? (requestMode ? group : place.split('|')[0]) : _cabinet}
+                        style={[lessonStyles.room, {backgroundColor: isNow ? colors.notification : colors.surface}]}>
+                        <Text numberOfLines={room && /[\s/]/.test(room) ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.7} style={roomText}>
+                          {room}
                         </Text>
-                        { type == 'COMBINED' && cabinet.split('|')[0] != cabinet.split('|')[1] &&
-                            <Text adjustsFontSizeToFit numberOfLines={1}
-                                  style={{textAlign: "center", color: IsNow() ? colors.highlight : colors.textUnderline}}>
-                              {showPlace ? place.split('|')[1] : _cabinet}
+                        {type === 'COMBINED' && !!secondRoom && firstCabinet !== secondCabinet &&
+                            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={roomText}>
+                              {secondRoom}
                             </Text>
                         }
                     </TouchableOpacity>
@@ -276,6 +282,14 @@ const LessonCell: React.FC<{navigation: any, route: any, item: BARSScheduleLesso
         </View>
     )
 }
+
+const lessonStyles = StyleSheet.create({
+    side: {width: '23%', minWidth: 78, maxWidth: 128, alignItems: 'center', justifyContent: 'center', paddingVertical: 5, gap: 5},
+    time: {width: '90%', minHeight: 60, justifyContent: 'center', borderRadius: 5, paddingVertical: 3, paddingHorizontal: 3},
+    timeLabel: {textAlign: 'center', fontWeight: 'bold', includeFontPadding: false},
+    room: {width: '90%', minHeight: 30, justifyContent: 'center', borderRadius: 5, paddingVertical: 2, paddingHorizontal: 3},
+    roomLabel: {textAlign: 'center'},
+});
 
 const RequestedScheduleScreen: React.FC<{
     navigation: any, route: any, searchQuery: string, searchType?: ScheduleRequestType, favoriteId?: string,

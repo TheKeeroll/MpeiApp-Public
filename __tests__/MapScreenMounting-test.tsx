@@ -184,8 +184,13 @@ describe.each(['android', 'ios'] as const)('map object lifetime on %s', platform
     expect(segments).toHaveLength(2);
     await ReactTestRenderer.act(() => tree.update(<MapScreen navigation={{}} route={{}}/>));
     expectSameInstances(tree.root.findAllByType(hostType('MapPolyline')), segments);
-    await ReactTestRenderer.act(() => mapView().props.onMapLongPress({nativeEvent: {lat: 55.9, lon: 37.9}}));
+    const customPoint = {lat: 55.912345678, lon: 37.987654321};
+    await ReactTestRenderer.act(() => mapView().props.onMapLongPress({nativeEvent: customPoint}));
     expectSameInstances(tree.root.findAllByType(hostType('MapPolyline')), segments);
+    await pressButton('Проложить маршрут');
+    expect(mockFindRoutes).toHaveBeenLastCalledWith([{lat: 55.7, lon: 37.7}, customPoint], expect.any(Function));
+    await pressButton('3 мин');
+    expect(tree.root.findAllByType(Text).some(node => node.props.children === 'lat.\u00a055.912346, lon.\u00a037.987654')).toBe(true);
     await pressButton('Отмена');
     expect(tree.root.findAllByType(hostType('MapPolyline'))).toHaveLength(0);
     expect(mapView().children.some(child => typeof child === 'string')).toBe(false);

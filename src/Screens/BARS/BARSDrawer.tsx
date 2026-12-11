@@ -4,7 +4,7 @@ import BARSMainScreen, { convertDate } from "./Marks/BARSMainScreen";
 import RecordBookScreen from "./RecordBook/RecordBookScreen";
 import ReportsScreen from "./Reports/ReportsScreen";
 import SkippedClassesScreen from "./SkippedClasses/SkippedClassesScreen";
-import { Text, TouchableOpacity, View} from "react-native";
+import { StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import { DrawerActions, getFocusedRouteNameFromRoute } from "@react-navigation/native";
 import BARSAPI from "../../Common/Globals";
 import { CapitalizeFirstChar } from "../../Common/Globals";
@@ -119,85 +119,70 @@ const DrawerHeader: React.FC = () => {
         console.warn('status is missing: ' + e.toString())
     }
 
+    const profileValue = (value?: string) => value?.includes('не распарсилось') ? '' : value ?? '';
+    const name = [profileValue(student?.name), profileValue(student?.surname)].filter(Boolean).join(' ');
+    const group = profileValue(student?.group);
+    const indexBook = profileValue(student?.indexBook);
+    const direction = profileValue(student?.direction);
+    const status = profileValue(student?.status);
+
     return (
-        <View style={{width: '90%', alignSelf: 'center', borderRadius: 5, marginTop: 10, backgroundColor: colors.surface}}>
-            <View style={{width: '100%', padding: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start'}}>
-                <View style={{flex: 0.99, minWidth: 0, flexShrink: 1}}>
-                    <View style={{width: '100%', flexDirection: 'row'}}>
-                        {(student?.name) &&
-                        <Text
-                          numberOfLines={2}
-                          style={{fontSize: 16, fontWeight: '600', paddingTop: '1%', paddingLeft: '2%', color: colors.text}}>
-                            {(student?.name?.includes('не распарсилось') ? '' : student?.name) + ' ' + (student?.surname?.includes('не распарсилось') ? '' : student?.surname)}
-                        </Text>
-                        }
-                    </View>
-                    {(student?.indexBook) &&
-                        <View style={{width: '100%', flexDirection: 'row'}}>
-                            <TouchableOpacity style={{flexDirection: 'row'}} onPress={()=> Clipboard.setString(student?.indexBook ?? ' ')}>
-                                <Text
-                                    style={{fontSize: 12, textDecorationLine: 'underline', paddingTop: '1%', paddingLeft: '2%', color: withOpacity(colors.text, 90)}}>
-                                    {'№ ЗК ' + (student?.indexBook?.includes('не распарсилось') ? '' : student?.indexBook)}
-                                </Text>
-                                <IonIcon name={'copy-outline'} size={18} adjustsFontSizeToFit
-                                    color={withOpacity(colors.text, 80)}
-                                    style={{marginHorizontal: 8, marginVertical: 2}}
-                                />
-                            </TouchableOpacity>
-                        </View>
-                    }
-                    {((!study_rating_text.includes('NO_VALUE')) || (!complex_rating_text.includes('NO_VALUE'))) && <>
-                        <Text style={{fontSize: 14, fontWeight: 'bold', paddingTop: '1%', paddingLeft: '2%', color: withOpacity(colors.text, 90)}}>{'Рейтинги: '}</Text>
-                        <View style={{width: '100%', flexDirection: 'row', flexWrap: 'wrap'}}>
-                            {(!study_rating_text.includes('NO_VALUE')) &&
-                                <Text style={{fontSize: 12, paddingTop: '1%', paddingLeft: '2%', marginRight: 8}}>
-                                    <Text style={{color: withOpacity(colors.text, 90)}}>{'Учебный: '}</Text>
-                                    <Text style={{color: withOpacity(study_rating_color, 90)}}>{study_rating_text}</Text>
-                                </Text>
-                            }
-                            {(!complex_rating_text.includes('NO_VALUE')) &&
-                                <Text style={{fontSize: 12, paddingTop: '1%', paddingLeft: '2%'}}>
-                                    <Text style={{color: withOpacity(colors.text, 90)}}>{'Компл.: '}</Text>
-                                    <Text style={{color: withOpacity(complex_rating_color, 90)}}>{complex_rating_text}</Text>
-                                </Text>
-                            }
-                        </View>
-                    </>
-                    }
-                    {((!av_scorePA_text.includes('NO_VALUE')) || (!av_scoreZK_text.includes('NO_VALUE'))) && <>
-                        <Text style={{fontSize: 14, fontWeight: 'bold', paddingTop: '1%', paddingLeft: '2%', color: withOpacity(colors.text, 90)}}>{'Средние баллы: '}</Text>
-                        <View style={{width: '100%', flexDirection: 'row', flexWrap: 'wrap'}}>
-                            {(!av_scorePA_text.includes('NO_VALUE')) &&
-                                <Text style={{fontSize: 12, paddingTop: '1%', paddingLeft: '2%', marginRight: 8}}>
-                                    <Text style={{color: withOpacity(colors.text, 90)}}>{'ПА: '}</Text>
-                                    <Text style={{fontSize: 12, fontWeight: 'bold', fontStyle: 'italic', color: withOpacity(av_scorePA_color, 90)}}>{av_scorePA_text}</Text>
-                                </Text>
-                            }
-                            {(!av_scoreZK_text.includes('NO_VALUE')) &&
-                                <Text style={{fontSize: 12, paddingTop: '1%', paddingLeft: '2%'}}>
-                                    <Text style={{color: withOpacity(colors.text, 90)}}>{'ЗК: '}</Text>
-                                    <Text style={{fontSize: 12, fontWeight: 'bold', fontStyle: 'italic', color: withOpacity(av_scoreZK_color, 90)}}>{av_scoreZK_text}</Text>
-                                </Text>
-                            }
-                        </View>
-                    </>
-                    }
-                    {(student?.status) &&
-                    <Text style={{fontSize: 14, fontWeight: 'bold', paddingVertical: '1%', paddingLeft: '2%', color: withOpacity(status_color, 90)}}>{CapitalizeFirstChar(student?.status?.includes('не распарсилось') ? '' : student?.status)}</Text>
-                    }
-                </View>
-                <View style={{flex: .6, minWidth: 0, flexShrink: 1, alignItems: 'flex-end', justifyContent: 'flex-start'}}>
-                    {(student?.group) &&
-                    <Text adjustsFontSizeToFit numberOfLines={1} style={{paddingTop: '2%', paddingRight: '4%', color: colors.text, fontWeight: 'bold'}}>{student?.group?.includes('не распарсилось') ? '' : student?.group}</Text>
-                    }
-                    {(student?.direction) &&
-                    <Text adjustsFontSizeToFit numberOfLines={1} style={{ paddingTop: '1%', paddingRight: '4%', color: withOpacity(colors.textUnderline, 90)}}>{CapitalizeFirstChar(student?.direction?.includes('не распарсилось') ? '' : student?.direction)}</Text>
-                    }
-                </View>
+        <View style={[profileStyles.card, {backgroundColor: colors.surface}]}>
+            <View style={profileStyles.row}>
+                {!!name && <Text numberOfLines={2} style={[profileStyles.name, {color: colors.text}]}>{name}</Text>}
+                {!!group && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                    style={[profileStyles.trailing, {color: colors.text, fontWeight: 'bold'}]}>{group}</Text>}
             </View>
+            {(!!indexBook || !!direction) && <View style={profileStyles.row}>
+                {!!indexBook && <TouchableOpacity accessibilityRole="button" style={profileStyles.copy}
+                    onPress={() => Clipboard.setString(indexBook)}>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                        style={[profileStyles.bookNumber, {color: withOpacity(colors.text, 90)}]}>{`№ ЗК ${indexBook}`}</Text>
+                    <IonIcon name="copy-outline" size={18} color={withOpacity(colors.text, 80)} accessible={false}/>
+                </TouchableOpacity>}
+                {!!direction && <Text numberOfLines={2}
+                    style={[profileStyles.trailing, {color: withOpacity(colors.textUnderline, 90)}]}>{CapitalizeFirstChar(direction)}</Text>}
+            </View>}
+            {(!study_rating_text.includes('NO_VALUE') || !complex_rating_text.includes('NO_VALUE')) && <>
+                <Text style={[profileStyles.heading, {color: withOpacity(colors.text, 90)}]}>Рейтинги:</Text>
+                <View style={profileStyles.row}>
+                    {!study_rating_text.includes('NO_VALUE') && <Text style={[profileStyles.metric, {color: withOpacity(colors.text, 90)}]}>
+                        {'Учебный: '}<Text style={{color: withOpacity(study_rating_color, 90)}}>{study_rating_text}</Text>
+                    </Text>}
+                    {!complex_rating_text.includes('NO_VALUE') && <Text style={[profileStyles.metric, {color: withOpacity(colors.text, 90)}]}>
+                        {'Компл.: '}<Text style={{color: withOpacity(complex_rating_color, 90)}}>{complex_rating_text}</Text>
+                    </Text>}
+                </View>
+            </>}
+            {(!av_scorePA_text.includes('NO_VALUE') || !av_scoreZK_text.includes('NO_VALUE')) && <>
+                <Text style={[profileStyles.heading, {color: withOpacity(colors.text, 90)}]}>Средние баллы:</Text>
+                <View style={profileStyles.row}>
+                    {!av_scorePA_text.includes('NO_VALUE') && <Text style={[profileStyles.metric, {color: withOpacity(colors.text, 90)}]}>
+                        {'ПА: '}<Text style={[profileStyles.average, {color: withOpacity(av_scorePA_color, 90)}]}>{av_scorePA_text}</Text>
+                    </Text>}
+                    {!av_scoreZK_text.includes('NO_VALUE') && <Text style={[profileStyles.metric, {color: withOpacity(colors.text, 90)}]}>
+                        {'ЗК: '}<Text style={[profileStyles.average, {color: withOpacity(av_scoreZK_color, 90)}]}>{av_scoreZK_text}</Text>
+                    </Text>}
+                </View>
+            </>}
+            {!!status && <Text style={[profileStyles.heading, {color: withOpacity(status_color, 90)}]}>
+                {CapitalizeFirstChar(status)}
+            </Text>}
         </View>
     )
 }
+
+const profileStyles = StyleSheet.create({
+    card: {width: '90%', alignSelf: 'center', padding: 10, gap: 3, borderRadius: 5, marginTop: 10},
+    row: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2},
+    name: {maxWidth: '100%', fontSize: 16, fontWeight: '600'},
+    trailing: {maxWidth: '100%', marginLeft: 'auto', textAlign: 'right'},
+    copy: {maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6},
+    bookNumber: {flexShrink: 1, fontSize: 12, textDecorationLine: 'underline'},
+    heading: {fontSize: 14, fontWeight: 'bold'},
+    metric: {fontSize: 12, flexShrink: 1},
+    average: {fontWeight: 'bold', fontStyle: 'italic'},
+});
 
 const DrawerButton: React.FC<{ navigation: any, presserId: number, id: number, onPress:()=>void, title: string, routeName: string, iconComponent: JSX.Element, counter: number, counterColor: string}> = (props) => {
     const isExit = props.routeName == 'exit'

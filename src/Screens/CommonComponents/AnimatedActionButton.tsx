@@ -9,10 +9,11 @@ const AnimatedActionButton: React.FC<{
   icon: React.ComponentProps<typeof Icon>['name'];
   disabled?: boolean;
   visible?: boolean;
+  singleLine?: boolean;
   foregroundColor?: string;
   style?: StyleProp<ViewStyle>;
   onPress: () => void;
-}> = ({title, icon, disabled = false, visible = true, foregroundColor = '#102014', style, onPress}) => {
+}> = ({title, icon, disabled = false, visible = true, singleLine, foregroundColor = '#102014', style, onPress}) => {
   const {colors} = useTheme<CustomTheme>();
   const shine = React.useRef(new Animated.Value(0)).current;
   const [reduceMotion, setReduceMotion] = React.useState(true);
@@ -49,7 +50,8 @@ const AnimatedActionButton: React.FC<{
       opacity: shine.interpolate({inputRange: [0, 0.2, 0.8, 1], outputRange: [0, 0.45, 0.45, 0]}),
     }]}/>}
     <Icon name={icon} size={21} color={foreground} accessible={false}/>
-    <Text style={{color: foreground, fontSize: 17, fontWeight: '700', flexShrink: 1, textAlign: 'center'}}>{title}</Text>
+    <Text numberOfLines={singleLine ? 1 : undefined} adjustsFontSizeToFit={singleLine} minimumFontScale={0.75}
+      style={{color: foreground, fontSize: 17, fontWeight: '700', flexShrink: 1, textAlign: 'center'}}>{title}</Text>
   </TouchableOpacity>;
 };
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import {ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View, type FlatListProps} from 'react-native';
+import {ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type FlatListProps} from 'react-native';
 import RubleIcon from '@react-native-vector-icons/fontawesome/static';
 import {useTheme} from 'react-native-paper';
 import {YANDEX_STICKY_AD_PLACEMENTS} from '../../Ads/AdPlacements';
@@ -36,12 +36,14 @@ export function PrometheusActions({credentials, copy, open, disabled, animate}: 
   animate: boolean;
 }) {
   const {colors} = useTheme<CustomTheme>();
+  const {fontScale} = useWindowDimensions();
+  const copyButtonWidth = 136 * Math.max(1, fontScale);
   return (
     <View style={styles.quickActions}>
       <View style={styles.twoButtons}>
-        <MailButton label="Копировать логин" icon="account-key-outline" style={styles.copyButton}
+        <MailButton label="Копировать логин" icon="account-key-outline" style={[styles.copyButton, {flexBasis: copyButtonWidth}]}
           disabled={disabled || (credentials !== undefined && !credentials.login)} onPress={() => copy('login')}/>
-        <MailButton label="Копировать пароль" icon="lock-outline" style={styles.copyButton}
+        <MailButton label="Копировать пароль" icon="lock-outline" style={[styles.copyButton, {flexBasis: copyButtonWidth}]}
           disabled={disabled || (credentials !== undefined && !credentials.password)} onPress={() => copy('password')}/>
       </View>
       {open && <AnimatedActionButton title="Перейти в Прометей" icon="torch" visible={animate} disabled={disabled}
@@ -162,15 +164,19 @@ export default function MailInbox({active, opening, details, rememberDetails, op
   const pages = pagination?.pages ?? [page];
   const pageCount = pages[pages.length - 1];
   const modalOpen = active && foldersOpen && !offline;
+  const {width, fontScale} = useWindowDimensions();
+  const toolbarScale = Math.max(1, fontScale);
 
   return (
     <View style={styles.inbox}>
       <View style={[styles.toolbar, {borderBottomColor: withOpacity(colors.text, 16)}]}>
         <View style={styles.account}>
           <MailIcon name="account-circle-outline" color={colors.textUnderline} size={18}/>
-          <Text numberOfLines={1} style={[styles.accountName, {color: colors.text}]}>{login}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+            style={[styles.accountName, {color: colors.text}]}>{login}</Text>
           {!offline && <MailButton label="Написать письмо" icon="email-plus-outline" iconOnly quiet disabled={disabled} onPress={compose}/>}
-          <MailButton label="Выйти из почты" icon="logout" quiet disabled={disabled} onPress={logout}/>
+          <MailButton label="Выйти из почты" displayLabel={width < 340 * toolbarScale ? 'Выйти' : undefined}
+            icon="logout" singleLine quiet disabled={disabled} onPress={logout}/>
         </View>
         {offline ? (
           <View style={styles.offlineNotice}>
@@ -178,13 +184,13 @@ export default function MailInbox({active, opening, details, rememberDetails, op
             <Text style={[styles.offlineLabel, {color: colors.text}]}>Без интернета · Сохранённые письма</Text>
           </View>
         ) : <View style={styles.toolbarRow}>
-          <MailButton label={folderName} icon={folderIcon(folderName)} endIcon="chevron-down" counter={folderCounter(currentFolder)}
-            expanded={modalOpen} disabled={disabled || !folders.length} style={styles.folder}
+          <MailButton label={folderName} icon={folderIcon(folderName)} endIcon="chevron-down" counter={folderCounter(currentFolder)} singleLine
+            expanded={modalOpen} disabled={disabled || !folders.length} style={[styles.folder, {flexBasis: 180 * toolbarScale}]}
             onPress={() => setFoldersOpen(true)}/>
           {pages.length > 1 && <View style={[styles.pageControl, {backgroundColor: colors.surface}]}>
             <MailButton label="Предыдущая страница" icon="chevron-left" iconOnly quiet
               disabled={disabled || !pages.includes(page - 1)} onPress={() => void selectPage(page - 1)}/>
-            <Text testID="mail-page" accessibilityLabel={`Страница ${page} из ${pageCount}`}
+            <Text testID="mail-page" accessibilityLabel={`Страница ${page} из ${pageCount}`} numberOfLines={1}
               style={[styles.pageText, {color: colors.text}]}>{page} / {pageCount}</Text>
             <MailButton label="Следующая страница" icon="chevron-right" iconOnly quiet
               disabled={disabled || !pages.includes(page + 1)} onPress={() => void selectPage(page + 1)}/>
@@ -248,8 +254,8 @@ const styles = StyleSheet.create({
   offlineNotice: {flexDirection: 'row', alignItems: 'center', gap: 7},
   offlineLabel: {flexShrink: 1},
   toolbarRow: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8},
-  folder: {flexGrow: 1, flexBasis: 148},
-  pageControl: {flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 15},
+  folder: {flexGrow: 1, maxWidth: '100%'},
+  pageControl: {flexDirection: 'row', alignItems: 'center', marginLeft: 'auto', borderRadius: 15},
   pageText: {fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums']},
   list: {flex: 1, width: '100%', maxWidth: 820, alignSelf: 'center'},
   listContent: {padding: 12, paddingBottom: 20, gap: 8},
@@ -266,7 +272,7 @@ const styles = StyleSheet.create({
   rowActions: {paddingHorizontal: 12, paddingBottom: 12},
   quickActions: {gap: 8},
   twoButtons: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
-  copyButton: {flexGrow: 1, flexBasis: 136},
+  copyButton: {flexGrow: 1, maxWidth: '100%'},
   portal: {flex: 0, minHeight: 52},
   payout: {alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7,
     paddingVertical: 6, paddingHorizontal: 11, borderRadius: 12},
