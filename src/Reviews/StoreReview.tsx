@@ -17,11 +17,7 @@ type ReviewState = {
 };
 type PromptState = 'visible' | 'closing' | 'review' | null;
 
-type PlayReviewBridge = {
-  prepareReview: () => Promise<boolean>;
-  requestReview: () => Promise<boolean>;
-};
-type ReviewSource = 'settings' | 'invitation';
+type StoreReviewBridge = {openGooglePlay: (url: string) => Promise<boolean>};
 
 const initialState: ReviewState = {enabled: true, sessions: 0};
 
@@ -50,14 +46,12 @@ const ReviewContext = React.createContext({
   available: false,
   ready: false,
   show: () => {},
-  requestReview: async (_source?: ReviewSource) => {},
+  requestReview: async () => {},
 });
 
 export function StoreReviewProvider({blocked, children}: React.PropsWithChildren<{blocked: boolean}>) {
   const platform = Platform.OS;
   const available = platform === 'android' || platform === 'ios';
-  const playReview = platform === 'android' && Number(Platform.Version) >= 21
-    ? NativeModules.MpeiStoreReview as PlayReviewBridge | undefined : undefined;
   const [state, setState] = React.useState(readState);
   const current = React.useRef(state);
   const [foreground, setForeground] = React.useState(false);
@@ -126,42 +120,31 @@ export function StoreReviewProvider({blocked, children}: React.PropsWithChildren
     movePrompt('visible');
   }, [available, movePrompt]);
 
-  const requestReview = React.useCallback(async (source: ReviewSource = 'settings') => {
-    if (!available || requesting.current || !foregroundRef.current) return;
+  const requestReview = React.useCallback(async () => {
+    if (!available || requesting.current) return;
     requesting.current = true;
     try {
-      // Play cannot tell whether its card appeared. The explicit Settings action opens the store directly.
-      if (source === 'invitation' && playReview) {
-        try {
-          if (await playReview.prepareReview() && foregroundRef.current) {
-            const review = playReview.requestReview();
-            save({enabled: false});
-            if (await review) return;
-          }
-        } catch { /* Continue with the store page when Play In-App Review fails. */ }
-      }
-
-      if (!foregroundRef.current) return;
       if (platform === 'ios') {
         await Linking.openURL(`${APP_STORE_PAGES.ios.url}?action=write-review`);
       } else {
         const {url} = APP_STORE_PAGES.android;
-        const marketUrl = url.replace('https://play.google.com/store/apps/details', 'market://details');
-        await Linking.openURL(marketUrl).catch(() => Linking.openURL(url));
+        const store = NativeModules.MpeiStoreReview as StoreReviewBridge | undefined;
+        const opened = await store?.openGooglePlay(url).catch(() => false);
+        if (!opened) await Linking.openURL(url);
       }
       save({enabled: false});
     } catch {
-      if (foregroundRef.current) Alert.alert('Не удалось открыть магазин', 'Попробуйте ещё раз.');
+      if (AppState.currentState === 'active') Alert.alert('Не удалось открыть магазин', 'Попробуйте ещё раз.');
     } finally {
       requesting.current = false;
     }
-  }, [available, platform, playReview, save]);
+  }, [available, platform, save]);
 
   const handleDismiss = React.useCallback(() => {
     const action = promptRef.current;
     if (action !== 'closing' && action !== 'review') return;
     movePrompt(null);
-    if (action === 'review') void requestReview('invitation');
+    if (action === 'review') void requestReview();
   }, [movePrompt, requestReview]);
 
   React.useEffect(() => {
@@ -169,11 +152,11 @@ export function StoreReviewProvider({blocked, children}: React.PropsWithChildren
   }, [blocked, movePrompt]);
 
   React.useEffect(() => {
-    // On Android Modal has no onDismiss event. Wait until its Activity has focus again.
-    if (Platform.OS === 'ios' || (prompt !== 'closing' && (prompt !== 'review' || !foreground))) return;
+    // Android removes the dialog after committing visible=false and does not send onDismiss.
+    if (platform === 'ios' || (prompt !== 'closing' && prompt !== 'review')) return;
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(handleDismiss); });
     return () => cancelAnimationFrame(frame);
-  }, [foreground, handleDismiss, prompt]);
+  }, [handleDismiss, platform, prompt]);
 
   const ready = available && !prompt && foreground && !blocked && canShowPrompt(state, Date.now());
   const value = React.useMemo(() => ({available, ready, show, requestReview}), [available, ready, show, requestReview]);

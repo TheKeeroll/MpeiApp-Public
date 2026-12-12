@@ -15,7 +15,6 @@ jest.mock('../src/Reviews/StoreReviewModal', () => 'ReviewSheet');
 const sheetType = 'ReviewSheet' as React.ElementType;
 
 describe('system review requests', () => {
-  const playMarketUrl = 'market://details?id=com.mpeiapp';
   const playWebUrl = 'https://play.google.com/store/apps/details?id=com.mpeiapp';
   const appStoreReviewUrl = 'https://apps.apple.com/ru/app/mpeiapp/id1618910681?action=write-review';
   const now = new Date('2026-12-04T12:00:00Z').getTime();
@@ -23,8 +22,7 @@ describe('system review requests', () => {
   const week = 7 * 24 * 60 * 60 * 1000;
   const originalAppState = AppState.currentState;
   const originalBridge = NativeModules.MpeiStoreReview;
-  const prepareReview = jest.fn<Promise<boolean>, []>();
-  const requestReview = jest.fn<Promise<boolean>, []>();
+  const openGooglePlay = jest.fn<Promise<boolean>, [string]>();
   const listeners = new Map<string, (state: AppStateStatus) => void>();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   let review: ReturnType<typeof useStoreReviewRequest>;
@@ -64,12 +62,10 @@ describe('system review requests', () => {
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(now);
     jest.replaceProperty(Platform, 'OS', 'android');
-    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(33);
     jest.spyOn(Linking, 'openURL').mockReset().mockResolvedValue(undefined);
     mockStored = undefined;
-    prepareReview.mockReset().mockResolvedValue(true);
-    requestReview.mockReset().mockResolvedValue(true);
-    NativeModules.MpeiStoreReview = {prepareReview, requestReview};
+    openGooglePlay.mockReset().mockResolvedValue(true);
+    NativeModules.MpeiStoreReview = {openGooglePlay};
     AppState.currentState = 'active';
     jest.spyOn(global, 'requestAnimationFrame').mockImplementation(callback =>
       setTimeout(() => callback(Date.now()), 16) as unknown as number);
@@ -117,7 +113,7 @@ describe('system review requests', () => {
     expect(sheet().visible).toBe(true);
     await ReactTestRenderer.act(() => sheet().onShow());
     expect(saved().lastShown.session).toBe(3);
-    expect(prepareReview).not.toHaveBeenCalled();
+    expect(openGooglePlay).not.toHaveBeenCalled();
   });
 
   it('waits behind other modals and resets the timer when the screen loses focus', async () => {
@@ -154,7 +150,7 @@ describe('system review requests', () => {
     await wait(32);
     expect(sheets()).toHaveLength(0);
     expect(saved()).toMatchObject({enabled: true, lastShown: {session: 3}});
-    expect(prepareReview).not.toHaveBeenCalled();
+    expect(openGooglePlay).not.toHaveBeenCalled();
 
     await unmount();
     jest.setSystemTime(now + week);
@@ -181,22 +177,21 @@ describe('system review requests', () => {
     expect(sheet().visible).toBe(false);
     await wait(3500);
     expect(Linking.openURL).not.toHaveBeenCalled();
+    await moveApp('inactive');
     await ReactTestRenderer.act(async () => { sheet().onDismiss(); });
     expect(Linking.openURL).toHaveBeenCalledWith(appStoreReviewUrl);
     expect(saved().enabled).toBe(false);
   });
 
-  it('requests Google Play when focus returns after the invitation closes', async () => {
+  it('opens Google Play after closing the invitation even if Android omits its focus event', async () => {
     mockStored = JSON.stringify({sessions: 2});
     await showInvitation();
     await ReactTestRenderer.act(() => listeners.get('blur')?.('active'));
     await ReactTestRenderer.act(() => sheet().onReview());
-    await wait(100);
-    expect(prepareReview).not.toHaveBeenCalled();
-    await ReactTestRenderer.act(() => listeners.get('focus')?.('active'));
+    expect(openGooglePlay).not.toHaveBeenCalled();
     await wait(32);
-    expect(prepareReview).toHaveBeenCalledTimes(1);
-    expect(requestReview).toHaveBeenCalledTimes(1);
+    expect(openGooglePlay).toHaveBeenCalledTimes(1);
+    expect(openGooglePlay).toHaveBeenCalledWith(playWebUrl);
     expect(Linking.openURL).not.toHaveBeenCalled();
     expect(saved().enabled).toBe(false);
   });
@@ -205,11 +200,22 @@ describe('system review requests', () => {
     mockStored = JSON.stringify({enabled: false, sessions: 0, lastShown: {session: 1, time: now}});
     await render(false, true);
     await ReactTestRenderer.act(() => review.requestReview());
-    expect(Linking.openURL).toHaveBeenCalledWith(playMarketUrl);
-    expect(prepareReview).not.toHaveBeenCalled();
-    expect(requestReview).not.toHaveBeenCalled();
+    expect(openGooglePlay).toHaveBeenCalledWith(playWebUrl);
+    expect(Linking.openURL).not.toHaveBeenCalled();
     expect(sheets()).toHaveLength(0);
     expect(saved().enabled).toBe(false);
+  });
+
+  it('does not open the store if the app leaves the foreground before handling the invitation', async () => {
+    mockStored = JSON.stringify({sessions: 2});
+    await showInvitation();
+    await ReactTestRenderer.act(() => sheet().onReview());
+    await moveApp('background');
+    await wait(32);
+    await moveApp('active');
+    expect(sheets()).toHaveLength(0);
+    expect(openGooglePlay).not.toHaveBeenCalled();
+    expect(saved().enabled).toBe(true);
   });
 
   it('opens the App Store directly from Settings without a native review bridge', async () => {
@@ -221,31 +227,30 @@ describe('system review requests', () => {
     expect(saved().enabled).toBe(false);
   });
 
-  it.each(['prepare failure', 'launch failure', 'launch rejection'])('falls back to Google Play on %s', async failure => {
-    if (failure === 'prepare failure') prepareReview.mockResolvedValue(false);
-    if (failure === 'launch failure') requestReview.mockResolvedValue(false);
-    if (failure === 'launch rejection') requestReview.mockRejectedValue(new Error('Review failed'));
-    await render(false, true);
-    await ReactTestRenderer.act(() => review.requestReview('invitation'));
-    expect(prepareReview).toHaveBeenCalledTimes(1);
-    expect(requestReview).toHaveBeenCalledTimes(failure === 'prepare failure' ? 0 : 1);
-    expect(Linking.openURL).toHaveBeenCalledWith(playMarketUrl);
+  it('opens the web listing from the invitation when Google Play cannot handle the intent', async () => {
+    openGooglePlay.mockResolvedValue(false);
+    mockStored = JSON.stringify({sessions: 2});
+    await showInvitation();
+    await ReactTestRenderer.act(() => sheet().onReview());
+    await wait(32);
+    expect(openGooglePlay).toHaveBeenCalledWith(playWebUrl);
+    expect(Linking.openURL).toHaveBeenCalledWith(playWebUrl);
     expect(saved().enabled).toBe(false);
   });
 
-  it('opens the web listing when Android is unsupported and the Play Store intent fails', async () => {
-    jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('No Play Store'));
-    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(20);
+  it.each(['bridge missing', 'bridge error'])('opens the web listing from Settings on %s', async failure => {
+    if (failure === 'bridge missing') NativeModules.MpeiStoreReview = undefined;
+    else openGooglePlay.mockRejectedValue(new Error('Cannot open Google Play'));
     await render(false, true);
-    await ReactTestRenderer.act(() => review.requestReview('invitation'));
-    expect(prepareReview).not.toHaveBeenCalled();
-    expect(Linking.openURL).toHaveBeenNthCalledWith(1, playMarketUrl);
-    expect(Linking.openURL).toHaveBeenNthCalledWith(2, playWebUrl);
+    await ReactTestRenderer.act(() => review.requestReview());
+    expect(Linking.openURL).toHaveBeenCalledTimes(1);
+    expect(Linking.openURL).toHaveBeenCalledWith(playWebUrl);
     expect(saved().enabled).toBe(false);
   });
 
-  it('keeps invitations enabled if neither Google Play link opens', async () => {
+  it('keeps invitations enabled if both ways of opening Google Play fail', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    openGooglePlay.mockResolvedValue(false);
     jest.mocked(Linking.openURL).mockRejectedValue(new Error('No handler'));
     await render(false, true);
     await ReactTestRenderer.act(() => review.requestReview());

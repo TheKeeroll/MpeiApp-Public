@@ -1,6 +1,8 @@
 package com.mpeiapp
 
-import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
@@ -8,11 +10,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.UiThreadUtil
-import com.facebook.react.common.LifecycleState
 import com.facebook.react.uimanager.ViewManager
-import com.google.android.play.core.review.ReviewInfo
-import com.google.android.play.core.review.ReviewManager
-import com.google.android.play.core.review.ReviewManagerFactory
 
 class StoreReviewPackage : ReactPackage {
     override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
@@ -22,51 +20,24 @@ class StoreReviewPackage : ReactPackage {
         emptyList()
 }
 
-private class StoreReviewModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
-    private var preparedReview: Pair<ReviewManager, ReviewInfo>? = null
-
+private class StoreReviewModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     override fun getName() = "MpeiStoreReview"
 
-    private fun foregroundActivity(): Activity? = context.currentActivity?.takeIf {
-        context.lifecycleState == LifecycleState.RESUMED && it.hasWindowFocus() && !it.isFinishing && !it.isDestroyed
-    }
-
     @ReactMethod
-    fun prepareReview(promise: Promise) {
+    fun openGooglePlay(url: String, promise: Promise) {
         UiThreadUtil.runOnUiThread {
-            preparedReview = null
-            if (foregroundActivity() == null) {
+            val activity = reactApplicationContext.currentActivity
+            if (activity == null || activity.isFinishing || activity.isDestroyed) {
                 promise.resolve(false)
                 return@runOnUiThread
             }
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.android.vending")
             try {
-                val manager = ReviewManagerFactory.create(context.applicationContext)
-                manager.requestReviewFlow().addOnCompleteListener { task ->
-                    if (task.isSuccessful) preparedReview = manager to task.result
-                    promise.resolve(task.isSuccessful)
-                }
-            } catch (_: RuntimeException) {
+                activity.startActivity(intent)
+                promise.resolve(true)
+            } catch (_: ActivityNotFoundException) {
                 promise.resolve(false)
-            }
-        }
-    }
-
-    @ReactMethod
-    fun requestReview(promise: Promise) {
-        UiThreadUtil.runOnUiThread {
-            val prepared = preparedReview
-            preparedReview = null
-            val activity = foregroundActivity()
-            if (prepared == null || activity == null) {
-                promise.resolve(false)
-                return@runOnUiThread
-            }
-            val (manager, info) = prepared
-            try {
-                manager.launchReviewFlow(activity, info).addOnCompleteListener { task ->
-                    promise.resolve(task.isSuccessful)
-                }
-            } catch (_: RuntimeException) {
+            } catch (_: SecurityException) {
                 promise.resolve(false)
             }
         }
