@@ -1098,7 +1098,7 @@
 			repositoryURL = "https://github.com/yandexmobile/yandex-ads-sdk-ios";
 			requirement = {
 				kind = exactVersion;
-				version = 8.8.0;
+				version = 8.8.1;
 			};
 		};
 		D26121000000000000000032 /* XCRemoteSwiftPackageReference "yandex-ads-sdk-mediation-ios" */ = {
@@ -1106,7 +1106,7 @@
 			repositoryURL = "https://github.com/yandexmobile/yandex-ads-sdk-mediation-ios";
 			requirement = {
 				kind = exactVersion;
-				version = 8.8.0;
+				version = 8.8.1;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

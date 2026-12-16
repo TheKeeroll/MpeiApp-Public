@@ -338,8 +338,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/yandexmobile/yandex-ads-sdk-ios",
       "state" : {
-        "revision" : "3c58d2722bfecfb249f1cf0e0a96e80ffabb809d",
-        "version" : "8.8.0"
+        "revision" : "694541146f4215226c6d15e4d345162fd30c043f",
+        "version" : "8.8.1"
       }
     },
     {
@@ -347,8 +347,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/yandexmobile/yandex-ads-sdk-mediation-ios",
       "state" : {
-        "revision" : "5cda51d3e70030946aa07e142d8c2abdb455303c",
-        "version" : "8.8.0"
+        "revision" : "8c8fee8d080dfc2134e19f785c0e4dc9137b14bb",
+        "version" : "8.8.1"
       }
     },
     {
