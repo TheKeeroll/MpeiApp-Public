@@ -6991,10 +6991,10 @@ yaml@2.8.0, yaml@^2.2.1, yaml@^2.2.2:
   resolved "https://registry.yarnpkg.com/yaml/-/yaml-2.8.0.tgz#15f8c9866211bdc2d3781a0890e44d4fa1a5fff6"
   integrity sha512-4lLa/EcQCB0cJkyts+FpIRx5G/llPxfP6VQU5KByHEhLxY3IJCH0f0Hy1MHI8sClTvsIb8qwRJ6R/ZdlDJ/leQ==
 
-yandex-mobile-ads@8.7.0:
-  version "8.7.0"
-  resolved "https://registry.yarnpkg.com/yandex-mobile-ads/-/yandex-mobile-ads-8.7.0.tgz#a08709ff7d3579621a0e46017cc63ec87d4b96f3"
-  integrity sha512-2fUd1LWybK1SxJQ/ltZ+FYFQKK/84Sn2yjUtYGRS7hF+J+YAOvJTa922ISeG8rXNLa5NYWnA8I+/cpEVh+5Huw==
+yandex-mobile-ads@8.8.0:
+  version "8.8.0"
+  resolved "https://registry.npmjs.org/yandex-mobile-ads/-/yandex-mobile-ads-8.8.0.tgz#da13a524cc476e6413134086cf0dba6a49ba36c1"
+  integrity sha512-VXvqlk2ivamqBXZ1xENOrqlFnhlmnf0BkU1M8wpbIyvi6ecZI25cE36DDKolp1jEvv5P5RlvB9NQhoDDmCurVw==
 
 yargs-parser@^18.1.2:
   version "18.1.3"
