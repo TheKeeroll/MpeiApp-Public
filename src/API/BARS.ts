@@ -183,6 +183,7 @@ type StudentAccountLoginAttempt = {
   isPrimaryOnlineAttempt: boolean
   authenticationPhase: StudentAccountAuthenticationPhase
   hasStudentData: boolean
+  needsNewTemporary2FACode?: boolean
   twoFactorRequestVerificationToken?: string
   nextTwoFactorProviderIndex?: number
 }
@@ -199,10 +200,14 @@ export type TwoFactorProviderTid = 1 | 2 | 3 | 4 | 5
 
 // TOTP, VK, MAX, temporary codes and Telegram, in order of delivery preference.
 const TWO_FACTOR_PROVIDERS: readonly TwoFactorProviderTid[] = [5, 2, 3, 4, 1]
+const isTwoFactorProviderAccepted = (response: string): boolean => (
+  response.includes('success') && !response.includes('false')
+)
 
 type SavedTemporary2FACode = {
   account: string
-  code: string
+  // Null records an explicit rejection without retaining the expired code.
+  code: string | null
 }
 
 type InvalidTwoFactorCodeError = ReturnType<typeof CreateBARSError> & {
@@ -1630,7 +1635,11 @@ export default class BARS{
     return Promise.reject(CreateBARSError('LOGIN_FAIL', "Сервер вернул неожиданный результат!"))
   }
 
-  private GetSavedTemporary2FACode(account: string): string | undefined {
+  public get NeedsNewTemporary2FACode(): boolean {
+    return this.mStudentAccountLoginAttempt?.needsNewTemporary2FACode === true
+  }
+
+  private GetSavedTemporary2FACode(account: string): SavedTemporary2FACode | undefined {
     const savedCodeRaw = this.mStorage.getString(STORAGE_KEYS.TEMPORARY_2FA_CODE)
     if (!savedCodeRaw) {
       return undefined
@@ -1638,12 +1647,13 @@ export default class BARS{
 
     try {
       const savedCode = JSON.parse(savedCodeRaw) as Partial<SavedTemporary2FACode>
-      if (typeof savedCode.account !== 'string' || typeof savedCode.code !== 'string' || !savedCode.code.trim()) {
+      if (typeof savedCode.account !== 'string'
+        || (savedCode.code !== null && (typeof savedCode.code !== 'string' || !savedCode.code.trim()))) {
         this.mStorage.remove(STORAGE_KEYS.TEMPORARY_2FA_CODE)
         return undefined
       }
 
-      return savedCode.account === account ? savedCode.code : undefined
+      return savedCode.account === account ? {account, code: savedCode.code} : undefined
     } catch {
       this.mStorage.remove(STORAGE_KEYS.TEMPORARY_2FA_CODE)
       return undefined
@@ -1660,10 +1670,6 @@ export default class BARS{
     console.log('Saved temporary 2FA code for the next session')
   }
 
-  private ClearSavedTemporary2FACode() {
-    this.mStorage.remove(STORAGE_KEYS.TEMPORARY_2FA_CODE)
-  }
-
   private async HandleTwoFactorChallenge(): Promise<LoginResult> {
     const attempt = this.mStudentAccountLoginAttempt
     if (!attempt || !this.IsCurrentStudentAccountAttempt(attempt)) {
@@ -1671,26 +1677,30 @@ export default class BARS{
     }
 
     attempt.authenticationPhase = 'AWAITING_2FA'
-    const savedTemporaryCode = this.GetSavedTemporary2FACode(attempt.credentials.login)
-    if (!savedTemporaryCode) {
+    const saved = this.GetSavedTemporary2FACode(attempt.credentials.login)
+    if (!saved) {
       void this.Start2FACodeRequest()
+      return 'NEED_2FA'
+    }
+    if (saved.code === null) {
+      attempt.needsNewTemporary2FACode = true
       return 'NEED_2FA'
     }
 
     console.log('Trying saved temporary 2FA code')
     this.mLastRequested2FAProvider = 4
     try {
-      return await this.Submit2FACode(savedTemporaryCode, false)
+      return await this.Submit2FACode(saved.code, false)
     } catch (error) {
+      if (!this.IsCurrentStudentAccountAttempt(attempt)) return 'CANCELLED'
       if (!isInvalidTwoFactorCodeError(error)) {
         throw error
       }
 
-      console.warn('Saved temporary 2FA code was rejected; falling back to configured providers')
-      this.RotateBARSBrowserProfile()
-      this.ClearSavedTemporary2FACode()
+      console.warn('Saved temporary 2FA code was rejected')
+      this.mStorage.set(STORAGE_KEYS.TEMPORARY_2FA_CODE, JSON.stringify({account: saved.account, code: null}))
       this.mLastRequested2FAProvider = undefined
-      void this.Start2FACodeRequest()
+      attempt.needsNewTemporary2FACode = true
       return 'NEED_2FA'
     }
   }
@@ -1758,10 +1768,11 @@ export default class BARS{
         if (signal.aborted || !this.IsCurrentStudentAccountAttempt(attempt)) {
           return 'CANCELLED'
         }
+        if (/некорректный/iu.test(response) && /некорректный\s+код\s+подтверждения/iu.test(parse(response).text)) {
+          return Promise.reject(createInvalidTwoFactorCodeError())
+        }
         if (response.includes("запрещён")) {
           return Promise.reject(CreateBARSError('LOGIN_FAIL', "Не удалось войти с использованием двухфакторной аутентификации!"));
-        } else if (response.includes("Некорректный код подтверждения")) {
-          return Promise.reject(createInvalidTwoFactorCodeError())
         }
         this.MarkTwoFactorAccepted(attempt)
         return this.HandleLoginResponse(response, creds, attempt, signal);
@@ -1814,7 +1825,27 @@ export default class BARS{
   public Login2FA(code: string): Promise<LoginResult> {
     if (this.m2FACodeRequestPromise) return Promise.resolve('CANCELLED')
     if (this.mAuthenticationPromise) return this.mAuthenticationPromise
+    const attempt = this.mStudentAccountLoginAttempt
+    if (attempt?.needsNewTemporary2FACode) {
+      return this.TrackAuthentication(this.PerformLogin(attempt.credentials, true, code))
+    }
     return this.TrackAuthentication(this.Submit2FACode(code, true))
+  }
+
+  private Request2FAProvider(tid: TwoFactorProviderTid, signal: AbortSignal): Promise<string> {
+    return fetch(URLS.BARS_REQUEST_CODE + `?tid=${tid}`, {
+      method: 'GET', headers: this.GetBARSCommonHeaders(), credentials: 'include', signal,
+    }).then(response => response.text())
+  }
+
+  private async SubmitNewTemporary2FACode(attempt: StudentAccountLoginAttempt, code: string): Promise<LoginResult> {
+    const response = await this.RunAuthenticationRequest(15_000, signal => this.Request2FAProvider(4, signal))
+    if (!this.IsCurrentStudentAccountAttempt(attempt)) return 'CANCELLED'
+    if (!isTwoFactorProviderAccepted(response)) {
+      throw CreateBARSError('LOGIN_FAIL', 'БАРС не подтвердил вход по временному коду. Попробуйте снова или вернитесь к обычному входу.')
+    }
+    this.mLastRequested2FAProvider = 4
+    return this.Submit2FACode(code, false)
   }
 
   private async Request2FACode(attempt: StudentAccountLoginAttempt): Promise<TwoFactorProviderTid | undefined> {
@@ -1826,15 +1857,10 @@ export default class BARS{
       const controller = new AbortController()
       this.m2FACodeRequestAbortController = controller
       try {
-        const response = await Timeout(15000, fetch(URLS.BARS_REQUEST_CODE + `?tid=${tid}`, {
-          method: 'GET',
-          headers: this.GetBARSCommonHeaders(),
-          credentials: 'include',
-          signal: controller.signal,
-        }).then(result => result.text()))
+        const response = await Timeout(15_000, this.Request2FAProvider(tid, controller.signal))
         if (!this.IsCurrentStudentAccountAttempt(attempt)) return undefined
 
-        if (response.includes('success') && !response.includes('false')) {
+        if (isTwoFactorProviderAccepted(response)) {
           this.mLastRequested2FAProvider = tid
           return tid
         }
@@ -1874,12 +1900,20 @@ export default class BARS{
   }
 
   public RequestAnother2FAProvider(): Promise<TwoFactorProviderTid | undefined> {
-    if (!this.mLastRequested2FAProvider || this.mAuthenticationPromise) return Promise.resolve(undefined)
+    if (!this.mLastRequested2FAProvider || this.mAuthenticationPromise || this.NeedsNewTemporary2FACode) return Promise.resolve(undefined)
     return this.Start2FACodeRequest()
   }
 
   public CancelTwoFactorLogin(): void {
-    if (this.mStudentAccountLoginAttempt?.authenticationPhase === 'AWAITING_2FA') this.BeginSessionGeneration()
+    const attempt = this.mStudentAccountLoginAttempt
+    if (attempt?.needsNewTemporary2FACode) {
+      if (this.GetSavedTemporary2FACode(attempt.credentials.login)?.code === null) {
+        this.mStorage.remove(STORAGE_KEYS.TEMPORARY_2FA_CODE)
+      }
+      this.BeginSessionGeneration()
+    } else if (attempt?.authenticationPhase === 'AWAITING_2FA') {
+      this.BeginSessionGeneration()
+    }
   }
 
   public Login(creds: BARSCredentials, firstStart: boolean = true): Promise<LoginResult>{
@@ -1887,9 +1921,10 @@ export default class BARS{
     return this.TrackAuthentication(this.PerformLogin(creds, firstStart))
   }
 
-  private async PerformLogin(creds: BARSCredentials, firstStart: boolean): Promise<LoginResult>{
-    const shouldPrepareLoginForm = !this.HasSavedCredentials()
+  private async PerformLogin(creds: BARSCredentials, firstStart: boolean, newTemporaryCode?: string): Promise<LoginResult>{
+    const shouldPrepareLoginForm = newTemporaryCode !== undefined || !this.HasSavedCredentials()
     const attempt = this.BeginLoginAttempt(creds, firstStart)
+    attempt.needsNewTemporary2FACode = newTemporaryCode !== undefined
     this.mTestMode = APP_CONFIG.TEST_MODE && Compare(APP_CONFIG.TEST_CREDS, creds)
     if (this.mTestMode) {
       const demo = createTestData()
@@ -1957,7 +1992,10 @@ export default class BARS{
         return this.HandleLoginResponse(body, creds, attempt, signal)
       })
       if (!this.IsCurrentStudentAccountAttempt(attempt)) return 'CANCELLED'
-      return result === 'NEED_2FA' ? await this.HandleTwoFactorChallenge() : this.FinalizeBARSLoginResult(result)
+      if (result !== 'NEED_2FA') return this.FinalizeBARSLoginResult(result)
+      return newTemporaryCode === undefined
+        ? await this.HandleTwoFactorChallenge()
+        : await this.SubmitNewTemporary2FACode(attempt, newTemporaryCode)
     } catch (error) {
       if (!this.IsCurrentStudentAccountAttempt(attempt)) return 'CANCELLED'
       if (error instanceof QuestionnairesRequiredError || this.HasMandatoryQuestionnaireRestriction()) {
