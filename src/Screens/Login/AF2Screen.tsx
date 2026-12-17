@@ -51,6 +51,7 @@ const Get2FACodeMessage = (tid: TwoFactorProviderTid): string => {
 
 const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) => {
     const {colors} = useTheme<CustomTheme>()
+    const needsNewTemporaryCode = BARSAPI.NeedsNewTemporary2FACode
     const [code, setCode] = useState('')
     const [showLoading, setShowLoading] = useState(false)
     const [showingHelp, setShowingHelp] = useState(false)
@@ -65,14 +66,16 @@ const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) =
     useEffect(() => {
         active.current = true
 
-        void BARSAPI.WaitFor2FACodeRequest().then(tid => {
-            if (!active.current) return
-            setCodeProviderTid(tid)
-            setIsCodeRequestFinished(true)
-        })
+        if (!needsNewTemporaryCode) {
+            void BARSAPI.WaitFor2FACodeRequest().then(tid => {
+                if (!active.current) return
+                setCodeProviderTid(tid)
+                setIsCodeRequestFinished(true)
+            })
+        }
 
         return () => { active.current = false }
-    }, [])
+    }, [needsNewTemporaryCode])
 
     useEffect(() => {
         if (!codeProviderTid) return
@@ -167,17 +170,18 @@ const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) =
         )
     }
 
+    const canEnterCode = needsNewTemporaryCode || codeProviderTid !== undefined
     const handleLogin = () => {
-        if (!codeProviderTid || !code.trim() || busy.current) return
+        if (!canEnterCode || !code.trim() || busy.current) return
 
         busy.current = true
         const progress = loadingProgressService.start(
             LOADING_PROGRESS_KEYS.twoFactor,
-            'Проверка кода подтверждения...',
+            needsNewTemporaryCode ? 'Восстановление входа в БАРС...' : 'Проверка кода подтверждения...',
         )
         LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
         setShowLoading(true)
-        loadingProgressService.advance(progress, 'Получение основных данных студента...')
+        if (!needsNewTemporaryCode) loadingProgressService.advance(progress, 'Получение основных данных студента...')
         void BARSAPI.Login2FA(code.trim()).then(r => {
             if (!active.current || r === 'CANCELLED') {
                 loadingProgressService.fail(progress)
@@ -206,7 +210,8 @@ const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) =
             busy.current = false
             LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
             setShowLoading(false)
-            if (isBARSError(e) && e.message.includes("Не удалось войти с использованием двухфакторной аутентификации")) {
+            if (!needsNewTemporaryCode && isBARSError(e)
+                && e.message.includes("Не удалось войти с использованием двухфакторной аутентификации")) {
                 Alert.alert('Ошибка!', e.message)
                 leaveChallenge()
             } else {
@@ -215,15 +220,26 @@ const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) =
         })
     }
 
-    if (showLoading) return <LoadingScreen progressKey={LOADING_PROGRESS_KEYS.twoFactor} fallbackLabel={'Проверка кода подтверждения...'}/>
+    const backButton = <Button title={needsNewTemporaryCode ? 'К обычному входу' : 'Назад'} onPress={leaveChallenge}
+        style={{minHeight: 44, padding: 8, alignSelf: 'flex-start', width: needsNewTemporaryCode ? '100%' : '50%'}}/>
+    if (showLoading) {
+        const loading = <LoadingScreen progressKey={LOADING_PROGRESS_KEYS.twoFactor} fallbackLabel={'Проверка кода подтверждения...'}/>
+        if (!needsNewTemporaryCode) return loading
+        return <View style={{flex: 1, width: '100%'}}>
+            {loading}
+            <View style={{width: '90%', maxWidth: 400, alignSelf: 'center', paddingBottom: 16}}>{backButton}</View>
+        </View>
+    }
     if (showingHelp) return <Help onBack={shHCb}/>
 
-    const canSubmit = Boolean(codeProviderTid && code.trim() && !changingProvider)
-    const codeRequestMessage = codeProviderTid
-        ? Get2FACodeMessage(codeProviderTid)
-        : isCodeRequestFinished
-            ? 'Не удалось запросить код подтверждения.'
-            : 'Запрашиваем код подтверждения…'
+    const canSubmit = Boolean(canEnterCode && code.trim() && !changingProvider)
+    const codeRequestMessage = needsNewTemporaryCode
+        ? 'Введите новый временный код, чтобы восстановить доступ к БАРС. Для входа используются сохранённые логин и пароль.'
+        : codeProviderTid
+            ? Get2FACodeMessage(codeProviderTid)
+            : isCodeRequestFinished
+                ? 'Не удалось запросить код подтверждения.'
+                : 'Запрашиваем код подтверждения…'
 
     return (
         <KeyboardAvoidingView style={{flex: 1, width: '100%'}} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -241,12 +257,12 @@ const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) =
                 color: withOpacity(colors.text, 90),
                 textAlign: 'center'
             }}>
-                Двухфакторная аутентификация
+                {needsNewTemporaryCode ? 'Временный код устарел' : 'Двухфакторная аутентификация'}
             </Text>
             <Text style={{
                 fontSize: 16,
                 fontWeight: 'bold',
-                color: withOpacity(codeProviderTid ? colors.text : colors.warning, 85),
+                color: withOpacity(canEnterCode ? colors.text : colors.warning, 85),
                 textAlign: 'center'
             }}>
                 {codeRequestMessage}
@@ -254,9 +270,9 @@ const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) =
             <TextInput
                 onChangeText={t => setCode(t)}
                 value={code}
-                editable={Boolean(codeProviderTid) && !changingProvider}
+                editable={canEnterCode && !changingProvider}
                 textColor={colors.text}
-                placeholder={'Код подтверждения'}
+                placeholder={needsNewTemporaryCode ? 'Новый временный код' : 'Код подтверждения'}
                 keyboardType={'number-pad'}
                 placeholderTextColor={withOpacity(colors.text, 40)}
                 underlineColor={colors.text}
@@ -268,9 +284,9 @@ const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) =
             <View style={{flexDirection: 'row', gap: 12}}>
                 <AnimatedActionButton disabled={!canSubmit} icon="login" title="Войти"
                     visible={visible} onPress={handleLogin}/>
-                <Button icon={'question'} onPress={shHCb} style={{width: 56, minHeight: 56}}/>
+                {!needsNewTemporaryCode && <Button icon={'question'} onPress={shHCb} style={{width: 56, minHeight: 56}}/>}
             </View>
-            {codeProviderTid && <Button
+            {!needsNewTemporaryCode && codeProviderTid && <Button
                 title={changingProvider ? 'Запрашиваем код…' : 'Запросить через другого провайдера'}
                 disabled={!canChangeProvider || changingProvider || providersExhausted}
                 onPress={() => { void changeProvider() }}
@@ -279,8 +295,7 @@ const AF2Screen: React.FC<AF2ScreenProps> = ({onBack, visible = true, header}) =
             {providersExhausted && <Text accessibilityLiveRegion="polite" style={{textAlign: 'center', color: colors.warning}}>
                 Других доступных провайдеров нет
             </Text>}
-            <Button title={'Назад'} onPress={leaveChallenge}
-                style={{minHeight: 44, padding: 8, alignSelf: 'flex-start', width: '50%'}}/>
+            {backButton}
           </View>
           </ScrollView>
         </KeyboardAvoidingView>

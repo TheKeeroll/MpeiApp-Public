@@ -34,7 +34,7 @@ jest.mock('../src/Themes/Themes', () => ({THEME_DARK: {}, THEME_LIGHT: {}}));
 jest.mock('fast-html-parser', () => ({}));
 
 const BARS = require('../src/API/BARS').default;
-const {BARS_BROWSER_PROFILES, STORAGE_KEYS} = require('../src/Common/Constants');
+const {BARS_BROWSER_PROFILES, STORAGE_KEYS, URLS} = require('../src/Common/Constants');
 const {changeIcon} = require('react-native-change-icon');
 
 const createState = (status: 'LOADING' | 'LOADED' | 'OFFLINE' | 'FAILED' = 'LOADED') => ({
@@ -164,6 +164,112 @@ describe('BARS core and background loading', () => {
       await bars.Init(false);
       expect(probe).not.toHaveBeenCalled();
       expect(bars.LoginState).toBe('NOT_LOGGED_IN');
+    });
+  });
+
+  describe('renewing a rejected temporary 2FA code', () => {
+    const credentials = {login: 'student', password: 'fixture-password'};
+    const temporaryCode = (code: string | null) => JSON.stringify({account: credentials.login, code});
+    const rejected = '<p>некорректный <strong>код</strong> подтверждения</p>';
+    const reply = (text: string) => ({text: async () => text}) as Response;
+    const challenge = (token: string) => reply(`
+      <form action="/bars_web/Auth/LoginCode">
+        <input type="hidden" name="__RequestVerificationToken" value="${token}">
+        <input name="AF2_Code">Введите код подтверждения
+      </form>`);
+    const account = (code: string | null) => {
+      const bars = new BARS();
+      bars.mStorage.set(STORAGE_KEYS.CREDENTIALS, JSON.stringify(credentials));
+      bars.mStorage.set(STORAGE_KEYS.TEMPORARY_2FA_CODE, temporaryCode(code));
+      return bars;
+    };
+    const passwordChallenge = () => jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply('password accepted'))
+      .mockResolvedValueOnce(challenge('initial-challenge'));
+    const renewalChallenge = (request: ReturnType<typeof passwordChallenge>) => request
+      .mockResolvedValueOnce(reply('<form action="/bars_web/"><input name="Password"></form>'))
+      .mockResolvedValueOnce(reply('password accepted'))
+      .mockResolvedValueOnce(challenge('renewal-challenge'));
+
+    afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+    it('opens the renewal screen on startup and drops only the rejected code', async () => {
+      jest.useFakeTimers();
+      const request = passwordChallenge().mockResolvedValueOnce(reply(rejected));
+      const bars = account('1111');
+      await bars.Init(false);
+      await jest.advanceTimersByTimeAsync(100);
+
+      expect(bars.LoginState).toBe('NEED_2FA');
+      expect(bars.NeedsNewTemporary2FACode).toBe(true);
+      expect(bars.mStorage.getString(STORAGE_KEYS.TEMPORARY_2FA_CODE)).toBe(temporaryCode(null));
+      expect(bars.GetCreds()).toEqual(credentials);
+      expect(request.mock.calls.map(([url]) => url)).toEqual([URLS.BARS_MAIN, URLS.BARS_MAIN, URLS.BARS_LOGIN_CODE]);
+    });
+
+    it('restarts password authentication, selects only tid=4 and saves the accepted replacement', async () => {
+      const request = passwordChallenge();
+      const bars = account(null);
+      await expect(bars.Login(credentials, false)).resolves.toBe('NEED_2FA');
+      expect(bars.NeedsNewTemporary2FACode).toBe(true);
+      expect(request).toHaveBeenCalledTimes(2);
+
+      renewalChallenge(request)
+        .mockResolvedValueOnce(reply('{"success":true}'))
+        .mockResolvedValueOnce(reply('accepted'));
+      bars.HandleLoginResponse = jest.fn(async () => 'ONLINE');
+      await expect(bars.Login2FA('2222')).resolves.toBe('ONLINE');
+
+      const renewal = request.mock.calls.slice(2);
+      expect(renewal.map(([url, init]) => [init?.method, url])).toEqual([
+        ['GET', URLS.BARS_MAIN], ['POST', URLS.BARS_MAIN], ['POST', URLS.BARS_MAIN],
+        ['GET', `${URLS.BARS_REQUEST_CODE}?tid=4`], ['POST', URLS.BARS_LOGIN_CODE],
+      ]);
+      expect(JSON.parse(renewal[1]![1]!.body as string)).toMatchObject({Account: credentials.login, Password: credentials.password});
+      expect(JSON.parse(renewal[4]![1]!.body as string)).toMatchObject({
+        Account: credentials.login, AF2_Code: '2222', __RequestVerificationToken: 'renewal-challenge',
+      });
+      expect(bars.mStorage.getString(STORAGE_KEYS.TEMPORARY_2FA_CODE)).toBe(temporaryCode('2222'));
+    });
+
+    it.each(['provider unavailable', 'replacement rejected'])('keeps renewal available when the %s', async failure => {
+      const request = passwordChallenge();
+      const bars = account(null);
+      await bars.Login(credentials, false);
+      renewalChallenge(request);
+      if (failure === 'provider unavailable') request.mockResolvedValueOnce(reply('{"success":false}'));
+      else request.mockResolvedValueOnce(reply('{"success":true}')).mockResolvedValueOnce(reply(rejected));
+
+      await expect(bars.Login2FA('2222')).rejects.toMatchObject({error: 'LOGIN_FAIL'});
+      expect(bars.NeedsNewTemporary2FACode).toBe(true);
+      expect(bars.mStorage.getString(STORAGE_KEYS.TEMPORARY_2FA_CODE)).toBe(temporaryCode(null));
+      const requestedProviders = request.mock.calls.filter(([url]) => String(url).startsWith(URLS.BARS_REQUEST_CODE));
+      expect(requestedProviders.map(([url]) => url)).toEqual([`${URLS.BARS_REQUEST_CODE}?tid=4`]);
+    });
+
+    it('cancels a pending renewal and returns to ordinary login without erasing the account', async () => {
+      const pending = deferred<Response>();
+      const request = passwordChallenge().mockReturnValueOnce(pending.promise);
+      const bars = account(null);
+      await bars.Login(credentials, false);
+      const renewal = bars.Login2FA('2222');
+      bars.CancelTwoFactorLogin();
+
+      expect(request.mock.calls[2]?.[1]?.signal?.aborted).toBe(true);
+      pending.resolve(reply('login form'));
+      await expect(renewal).resolves.toBe('CANCELLED');
+      expect(request).toHaveBeenCalledTimes(3);
+      expect(bars.NeedsNewTemporary2FACode).toBe(false);
+      expect(bars.mStorage.getString(STORAGE_KEYS.TEMPORARY_2FA_CODE)).toBeUndefined();
+      expect(bars.GetCreds()).toEqual(credentials);
+    });
+
+    it('preserves the saved code when its verification fails due to a transport error', async () => {
+      passwordChallenge().mockRejectedValueOnce(new TypeError('Network request failed'));
+      const bars = account('1111');
+      await expect(bars.Login(credentials, false)).resolves.toBe('OFFLINE');
+      expect(bars.NeedsNewTemporary2FACode).toBe(false);
+      expect(bars.mStorage.getString(STORAGE_KEYS.TEMPORARY_2FA_CODE)).toBe(temporaryCode('1111'));
     });
   });
 
