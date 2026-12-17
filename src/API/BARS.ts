@@ -51,7 +51,6 @@ import {
 } from "./Redux/Slices";
 import { CreateBARSError, isBARSError } from "./Error/Error";
 import { changeIcon, getIcon } from "react-native-change-icon";
-import NetInfo from "@react-native-community/netinfo";
 import moment from "moment/moment";
 import QuestionnairesParser from "./Parsers/QuestionnairesParser";
 import TasksParser from "./Parsers/TasksParser";
@@ -231,10 +230,13 @@ const isIconAlreadyUsedError = (error: unknown) => {
   return error instanceof Error && error.message.includes('ANDROID:ICON_ALREADY_USED')
 }
 
-function Timeout<T>(ms: number, promise: Promise<T>): Promise<T> {
+const AUTOMATIC_LOGIN_TIMEOUT_MS = 6_500
+
+function Timeout<T>(ms: number, promise: Promise<T>, controller?: AbortController): Promise<T> {
   return new Promise<T>(function(resolve, reject) {
     const timeout = setTimeout(function() {
       reject(new Error("timeout"))
+      controller?.abort()
     }, ms);
     promise.then(
       value => {
@@ -287,6 +289,7 @@ export default class BARS{
   private mSessionGeneration = 0
   private mStudentAccountLoginAttempt?: StudentAccountLoginAttempt
   private mAuthenticationPromise?: Promise<LoginResult>
+  private mAuthenticationAbortController?: AbortController
   private mRequiredQuestionnairesGeneration?: number
   private mMandatorySnapshot = emptyMandatoryQuestionnairesSnapshot(false)
   private mMandatoryOperation = 0
@@ -408,6 +411,8 @@ export default class BARS{
     this.mPreparedQuestionnairesGeneration = undefined
     this.mAutoFillAttemptedGeneration = undefined
     this.mAuthenticationPromise = undefined
+    this.mAuthenticationAbortController?.abort()
+    this.mAuthenticationAbortController = undefined
     this.mResumingAfterQuestionnaireFill = false
     this.UpdateMandatorySnapshot(emptyMandatoryQuestionnairesSnapshot(this.AutomaticQuestionnaireFilling))
     this.mSessionGeneration += 1
@@ -733,6 +738,16 @@ export default class BARS{
     return promise
   }
 
+  private async RunAuthenticationRequest<T>(ms: number, request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController()
+    this.mAuthenticationAbortController = controller
+    try {
+      return await Timeout(ms, request(controller.signal), controller)
+    } finally {
+      if (this.mAuthenticationAbortController === controller) this.mAuthenticationAbortController = undefined
+    }
+  }
+
   private IsCurrentStudentAccountAttempt(attempt: StudentAccountLoginAttempt): boolean {
     return this.IsCurrentGeneration(attempt.generation)
       && this.mStudentAccountLoginAttempt === attempt
@@ -1046,31 +1061,23 @@ export default class BARS{
   public Init(backgroundMode: boolean){
 
     this.mBackgroundMode = backgroundMode
-    const result = this.mStorage.getString(STORAGE_KEYS.CREDENTIALS)
-    if(typeof result != 'undefined' && result != ''){
-      try{
-        this.mCredentials = JSON.parse(result) as BARSCredentials
-      } catch (e){
-        console.error('Error in BARS::Init()', e)
-        //Promise.resolve(false);
-      }
+    const credentials = this.GetCreds()
+    if (typeof credentials?.login === 'string' && credentials.login
+      && typeof credentials.password === 'string' && credentials.password) {
+      this.mCredentials = credentials
       console.log('Found credentials');
       const loginFlow = () => {
-        return this.Login(this.mCredentials, false).then((mode: LoginResult)=> {
+        const login = this.Login(this.mCredentials, false)
+        const generation = this.mSessionGeneration
+        return login.then((mode: LoginResult)=> {
+          if (!this.IsCurrentGeneration(generation)) return
           if(mode == 'ONLINE'){
             return this.LoadOnlineData().finally(()=>{
               LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
             })
           } else if (mode == 'OFFLINE'){
-            const generation = this.mSessionGeneration
             this.LoadOfflineData()
-            setTimeout(()=>{
-              if (this.IsCurrentGeneration(generation)) {
-                this.SetLoginState('LOGGED_IN')
-              }
-            }, 500)
           } else if (mode == 'NEED_2FA'){
-            const generation = this.mSessionGeneration
             LayoutAnimation.configureNext(LayoutAnimation.Presets.linear)
             setTimeout(()=>{
               if (this.IsCurrentGeneration(generation)) {
@@ -1086,6 +1093,7 @@ export default class BARS{
             throw 'VOID MODE'
           }
         }).catch((e)=>{
+          if (!this.IsCurrentGeneration(generation)) return
           if(isBARSError(e)){
             Alert.alert('Ошибка', e.message)
           } else {
@@ -1099,17 +1107,22 @@ export default class BARS{
       }
       const restoreGeneration = this.BeginSessionGeneration()
       try{
-        const student = this.mStorage.getString(STORAGE_KEYS.STUDENT_INFO);
-        if(typeof student != 'undefined' && student != ''){
-          const studentID = JSON.parse(student).id
+        const studentID = this.ReadCachedJson<BARSStudentInfo>(STORAGE_KEYS.STUDENT_INFO)?.id
+        if (typeof studentID === 'string' && studentID) {
           const link = 'https://bars.mpei.ru/bars_web/ST_Study/Main/Main?studentID=' + studentID
-          return this.FetchUniversity(link, {
+          return this.RunAuthenticationRequest(AUTOMATIC_LOGIN_TIMEOUT_MS, signal => this.FetchUniversity(link, {
             method: 'GET',
             headers: this.GetBARSCommonHeaders(),
             mode: 'same-origin',
-            credentials: 'include'
-          }).then(r=>r.text()).then((response)=>{
-            if (!this.IsCurrentDataGeneration(restoreGeneration)) {
+            credentials: 'include',
+            signal,
+          }).then(r => r.text())).catch(error => {
+            if (error instanceof QuestionnairesRequiredError || !this.IsCurrentDataGeneration(restoreGeneration)) return
+            if (error instanceof UniversityAuthenticationRequiredError) throw error
+            console.warn('BARS session restore request failed; loading cached data.')
+            this.LoadOfflineData()
+          }).then((response)=>{
+            if (response === undefined || !this.IsCurrentDataGeneration(restoreGeneration)) {
               return
             }
             const result = ParseStudentInfo(response)
@@ -1452,8 +1465,9 @@ export default class BARS{
     response: string,
     creds: BARSCredentials,
     attempt: StudentAccountLoginAttempt,
+    signal?: AbortSignal,
   ): Promise<LoginResult> {
-    if (!this.IsCurrentStudentAccountAttempt(attempt)) {
+    if (signal?.aborted || !this.IsCurrentStudentAccountAttempt(attempt)) {
       return Promise.resolve('CANCELLED')
     }
     // Auth requests retain their own validation; this is their successful cabinet HTML.
@@ -1470,7 +1484,8 @@ export default class BARS{
         method: "GET",
         headers: this.GetBARSCommonHeaders(),
         mode: 'same-origin',
-        credentials: 'include'
+        credentials: 'include',
+        signal,
       }).then(r => r.text()).then((response) => {
         const $ = cheerio.load(response);
         const last = $("#tbl__PartialListStudent > tbody").find("tr").length;
@@ -1494,7 +1509,8 @@ export default class BARS{
           method: "GET",
           headers: this.GetBARSCommonHeaders(),
           mode: 'same-origin',
-          credentials: 'include'
+          credentials: 'include',
+          signal,
         }).then(r => r.text()).then((response) => {
           if (!(response.includes("Оценки в БАРС"))) {
             console.warn("Not main BARS page during multi-account login! An attempt to redirect...")
@@ -1505,7 +1521,8 @@ export default class BARS{
                 method: "GET",
                 headers: this.GetBARSCommonHeaders(),
                 mode: 'same-origin',
-                credentials: 'include'
+                credentials: 'include',
+                signal,
               }).then(r => r.text()).then((response) => {
                 console.log("Successfully redirected and logged in multi-account")
                 const result = ParseStudentInfo(response)
@@ -1562,7 +1579,8 @@ export default class BARS{
           method: "GET",
           headers: this.GetBARSCommonHeaders(),
           mode: 'same-origin',
-          credentials: 'include'
+          credentials: 'include',
+          signal,
         }).then(r => r.text()).then((response) => {
           console.log("Successfully redirected and logged in")
           const result = ParseStudentInfo(response)
@@ -1684,12 +1702,14 @@ export default class BARS{
 
   private async FetchLoginRequestVerificationToken(
     attempt: StudentAccountLoginAttempt,
+    signal: AbortSignal,
   ): Promise<string | undefined> {
     try {
       const response = await fetch(URLS.BARS_MAIN, {
         method: 'GET',
         headers: this.GetBARSCommonHeaders(),
         credentials: 'include',
+        signal,
       })
       const page = await response.text()
 
@@ -1727,14 +1747,15 @@ export default class BARS{
         ? {__RequestVerificationToken: attempt.twoFactorRequestVerificationToken}
         : {}),
     }
-    return Timeout(15000, fetch(URLS.BARS_LOGIN_CODE, {
+    return this.RunAuthenticationRequest<LoginResult>(15000, signal => fetch(URLS.BARS_LOGIN_CODE, {
       method: 'POST',
       headers: this.GetBARSLoginHeaders(),
       body: JSON.stringify(body),
       credentials: 'include',
+      signal,
     }).then(r => r.text())
       .then(response => {
-        if (!this.IsCurrentStudentAccountAttempt(attempt)) {
+        if (signal.aborted || !this.IsCurrentStudentAccountAttempt(attempt)) {
           return 'CANCELLED'
         }
         if (response.includes("запрещён")) {
@@ -1743,7 +1764,7 @@ export default class BARS{
           return Promise.reject(createInvalidTwoFactorCodeError())
         }
         this.MarkTwoFactorAccepted(attempt)
-        return this.HandleLoginResponse(response, creds, attempt);
+        return this.HandleLoginResponse(response, creds, attempt, signal);
       })
     ).then(result => {
       if (!this.IsCurrentStudentAccountAttempt(attempt)) {
@@ -1866,8 +1887,7 @@ export default class BARS{
     return this.TrackAuthentication(this.PerformLogin(creds, firstStart))
   }
 
-  private PerformLogin(creds: BARSCredentials, firstStart: boolean): Promise<LoginResult>{
-    let isIncorrectLoginPassword = false
+  private async PerformLogin(creds: BARSCredentials, firstStart: boolean): Promise<LoginResult>{
     const shouldPrepareLoginForm = !this.HasSavedCredentials()
     const attempt = this.BeginLoginAttempt(creds, firstStart)
     this.mTestMode = APP_CONFIG.TEST_MODE && Compare(APP_CONFIG.TEST_CREDS, creds)
@@ -1890,28 +1910,20 @@ export default class BARS{
       Store.dispatch(updateTasks({status: 'LOADED', data: demo.tasks}))
       Store.dispatch(updateAdditionalData({status: 'LOADED', data: {finalMarkAvailabilityCounter: 0}}))
       void this.RetryDataSection('schedule')
-      return Promise.resolve('ONLINE')
+      return 'ONLINE'
     }
 
-    const CheckInternet = () => {
-      return NetInfo.fetch()
-    }
+    console.time('Login&StudentInfoParser')
+    try {
+      // The BARS response determines availability, including on a connected cellular network.
+      const result = await this.RunAuthenticationRequest<LoginResult>(firstStart ? 30_000 : AUTOMATIC_LOGIN_TIMEOUT_MS, async signal => {
+        const requestIsCurrent = () => !signal.aborted && this.IsCurrentStudentAccountAttempt(attempt)
+        const requestVerificationToken = shouldPrepareLoginForm
+          ? await this.FetchLoginRequestVerificationToken(attempt, signal)
+          : undefined
+        if (!requestIsCurrent()) return 'CANCELLED'
 
-    return CheckInternet().then((response)=> {
-      if (!this.IsCurrentStudentAccountAttempt(attempt)) {
-        return Promise.resolve<LoginResult>('CANCELLED')
-      }
-      if (!(response.isConnected) && firstStart) {
-        this.RotateBARSBrowserProfile()
-        return Promise.reject(CreateBARSError('LOGIN_FAIL', 'Нет подключения к интернету!'))
-      } else if (!(response.isConnected)) {
-        this.RotateBARSBrowserProfile()
-        return Promise.resolve<LoginResult>('OFFLINE')
-      }
-      console.time('Login&StudentInfoParser')
-      let ms_bars_main = 6500
-      if (firstStart) ms_bars_main = 30000
-      const submitLogin = (requestVerificationToken?: string) => fetch(URLS.BARS_MAIN, {
+        const submitLogin = () => fetch(URLS.BARS_MAIN, {
           method: 'POST',
           headers: this.GetBARSLoginHeaders(),
           body: JSON.stringify({
@@ -1923,129 +1935,79 @@ export default class BARS{
               ? {__RequestVerificationToken: requestVerificationToken}
               : {}),
           }),
-          credentials: 'include'
+          credentials: 'include',
+          signal,
         })
-      const loginFormToken = shouldPrepareLoginForm
-        ? this.FetchLoginRequestVerificationToken(attempt)
-        : Promise.resolve(undefined)
+        const firstResponse = await submitLogin()
+        const loginPage = await firstResponse.text()
+        if (!requestIsCurrent()) return 'CANCELLED'
 
-      return Timeout(ms_bars_main, loginFormToken.then(requestVerificationToken => {
-        if (!this.IsCurrentStudentAccountAttempt(attempt)) {
-          throw new SessionInvalidatedError()
+        const response = loginPage.includes('sod=1')
+          ? await fetch('https://bars.mpei.ru/bars_web/?sod=1', {
+            method: 'GET', headers: this.GetBARSCommonHeaders(), credentials: 'include', signal,
+          })
+          : await submitLogin()
+        const body = await response.text()
+        if (!requestIsCurrent()) return 'CANCELLED'
+        if (body.includes('код подтверждения')) {
+          attempt.authenticationPhase = 'AWAITING_2FA'
+          attempt.twoFactorRequestVerificationToken = ParseBARSRequestVerificationToken(body, '2FA')
+          return 'NEED_2FA'
         }
-
-        return submitLogin(requestVerificationToken).then(async response => {
-          const text = await response.text()
-          if (text.includes("sod=1")) {
-            console.warn("User + sod=1 variant login!")
-            return fetch('https://bars.mpei.ru/bars_web/?sod=1', {
-              method: "GET",
-              headers: this.GetBARSCommonHeaders(),
-              credentials: 'include'
-            })
-          }
-
-          return submitLogin(requestVerificationToken)
-        })
+        return this.HandleLoginResponse(body, creds, attempt, signal)
       })
-        .then(r => r.text())
-        .then((response) => {
-          if (!this.IsCurrentStudentAccountAttempt(attempt)) {
-            return 'CANCELLED'
-          }
-          if (response.includes("код подтверждения")) {
-            attempt.authenticationPhase = 'AWAITING_2FA'
-            attempt.twoFactorRequestVerificationToken = ParseBARSRequestVerificationToken(response, '2FA')
-            return 'NEED_2FA'
-          }
-          return this.HandleLoginResponse(response, creds, attempt);
-        }).catch((e: any) => {
-          if (!this.IsCurrentStudentAccountAttempt(attempt)) {
-            return Promise.resolve<LoginResult>('CANCELLED')
-          }
-          if (e instanceof QuestionnairesRequiredError) return 'QUESTIONNAIRES_REQUIRED'
-          if (isBARSError(e)) return Promise.reject(e)
-          else {
-            if (e.toString().includes('querySelector')){
-              return Promise.reject(CreateBARSError('LOGIN_FAIL', 'Нет доступа к личному кабинету студента - вы не настроили 2ФА/не привязали MAX/не выбрали MAX как одного из провайдеров на сайте БАРС МЭИ!'))
-            }
-            return Promise.reject(CreateBARSError('LOGIN_FAIL', e.toString()))
-          }
-        })).then(result => {
-          if (!this.IsCurrentStudentAccountAttempt(attempt)) {
-            return 'CANCELLED'
-          }
-          const loginResult = result as LoginResult
-          return loginResult === "NEED_2FA"
-            ? this.HandleTwoFactorChallenge()
-            : this.FinalizeBARSLoginResult(loginResult)
-        }).catch(e => {
-          if (!this.IsCurrentStudentAccountAttempt(attempt)) {
-            return Promise.resolve<LoginResult>('CANCELLED')
-          }
-          if (e instanceof QuestionnairesRequiredError || this.HasMandatoryQuestionnaireRestriction()) return this.FinalizeBARSLoginResult('QUESTIONNAIRES_REQUIRED')
-          this.RotateBARSBrowserProfile()
-          if (isIncorrectLoginPassword){
-            return Promise.reject(CreateBARSError('INVALID_CREDS', 'Неверный логин/пароль!'))
-          } else {
-            console.warn("Data download time exceeded!", e)
-            if (firstStart) {
-              if (isBARSError(e)) {
-                return Promise.reject(e);
-              }
-              return Promise.reject(CreateBARSError('LOGIN_FAIL', "Превышено время загрузки данных - проблемы с интернетом или на стороне БАРС! Проверьте качество сети и попробуйте снова позже. Если проблема сохраняется - сообщите разработчику(кнопка 'Поддержка')!"))
-            }
-            else return Promise.resolve<LoginResult>('OFFLINE')
-          }
-      })
-    })
+      if (!this.IsCurrentStudentAccountAttempt(attempt)) return 'CANCELLED'
+      return result === 'NEED_2FA' ? await this.HandleTwoFactorChallenge() : this.FinalizeBARSLoginResult(result)
+    } catch (error) {
+      if (!this.IsCurrentStudentAccountAttempt(attempt)) return 'CANCELLED'
+      if (error instanceof QuestionnairesRequiredError || this.HasMandatoryQuestionnaireRestriction()) {
+        return this.FinalizeBARSLoginResult('QUESTIONNAIRES_REQUIRED')
+      }
+      console.warn('BARS login failed', error)
+      if (!firstStart) return this.FinalizeBARSLoginResult('OFFLINE')
+
+      this.RotateBARSBrowserProfile()
+      if (error && isBARSError(error)) throw error
+      if (String(error).includes('querySelector')) {
+        throw CreateBARSError('LOGIN_FAIL', 'Нет доступа к личному кабинету студента - вы не настроили 2ФА/не привязали MAX/не выбрали MAX как одного из провайдеров на сайте БАРС МЭИ!')
+      }
+      throw CreateBARSError('LOGIN_FAIL', 'Не удалось подключиться к БАРС. Проверьте сеть и попробуйте снова позже.')
+    }
   }
 
-  public LoadOfflineData(){
+  private ReadCachedJson<T>(key: string): T | null {
+    const saved = this.mStorage.getString(key)
+    try { return saved ? JSON.parse(saved) as T : null }
+    catch {
+      console.warn('Invalid cached BARS data', key)
+      return null
+    }
+  }
+
+  private LoadOfflineData(){
     if (this.HasMandatoryQuestionnaireRestriction()) return
-    console.log('Loading offline data...')
-    const schedule = this.mStorage.getString(STORAGE_KEYS.SCHEDULE)
-    const mail = this.mStorage.getString(STORAGE_KEYS.MAIL)
-    const marks = this.mStorage.getString(STORAGE_KEYS.MARKS)
-    const skippedClasses = this.mStorage.getString(STORAGE_KEYS.SKIPPED_CLASSES)
-    const recordBook = this.mStorage.getString(STORAGE_KEYS.RECORD_BOOK)
-    const tasks = this.mStorage.getString(STORAGE_KEYS.TASKS)
-    const reports = this.mStorage.getString(STORAGE_KEYS.REPORTS)
-    const stipends = this.mStorage.getString(STORAGE_KEYS.STIPENDS)
-    const orders = this.mStorage.getString(STORAGE_KEYS.ORDERS)
-    const books = this.mStorage.getString(STORAGE_KEYS.BOOKS)
-    const questionnaires = this.mStorage.getString(STORAGE_KEYS.QUESTIONNAIRES)
-    const student = this.mStorage.getString(STORAGE_KEYS.STUDENT_INFO)
-    const addData = this.mStorage.getString(STORAGE_KEYS.ADDITIONAL_DATA)
-
-    //console.warn(schedule,marks,skippedClasses,recordBook,student, reports)
-
-    if(typeof student == 'undefined'){
+    const student = this.ReadCachedJson<BARSStudentInfo>(STORAGE_KEYS.STUDENT_INFO)
+    if (typeof student?.id !== 'string' || !student.id) {
       this.SetLoginState('NOT_LOGGED_IN')
-      console.log('Student data not found. NOT_LOGGED_IN state emitted.')
       return
-    } else {
-      console.log('Parsing offline student info...')
-      this.mCurrentData.student = JSON.parse(student)
-      console.log(this.mCurrentData.student)
     }
-    if (typeof schedule == 'undefined'){
-      Store.dispatch(updateSchedule({status: "FAILED", data: typeof schedule != 'undefined' ? normalizeSavedSchedule(JSON.parse(schedule)) : null}))
-    } else {
-      Store.dispatch(updateSchedule({status: "OFFLINE", data: typeof schedule != 'undefined' ? normalizeSavedSchedule(JSON.parse(schedule)) : null}))
-    }
-    Store.dispatch(updateMarkTable({status: "OFFLINE", data: typeof marks != 'undefined' ? JSON.parse(marks) : null}))
-    Store.dispatch(updateMail({status: "OFFLINE", data: typeof mail != 'undefined' ? JSON.parse(mail) : null}))
-    Store.dispatch(updateSkippedClasses({status: "OFFLINE", data: typeof skippedClasses != 'undefined' ? JSON.parse(skippedClasses) : null}))
-    Store.dispatch(updateRecordBook({status: "OFFLINE", data: typeof recordBook != 'undefined' ? JSON.parse(recordBook) : null}))
-    Store.dispatch(updateReports({status: "OFFLINE", data: typeof reports != 'undefined' ? JSON.parse(reports) : null}))
-    Store.dispatch(updateTasks({status: "OFFLINE", data: typeof tasks != 'undefined' ? JSON.parse(tasks) : null}))
-    Store.dispatch(updateStipends({status: "OFFLINE", data: typeof stipends != 'undefined' ? JSON.parse(stipends) : null}))
-    Store.dispatch(updateOrders({status: "OFFLINE", data: typeof orders != 'undefined' ? JSON.parse(orders) : null}))
-    Store.dispatch(updateBooks({status: "OFFLINE", data: typeof books != 'undefined' ? JSON.parse(books) : null}))
-    Store.dispatch(updateQuestionnaires({status: "OFFLINE", data: typeof questionnaires != 'undefined' ? JSON.parse(questionnaires) : null}))
-    Store.dispatch(updateAdditionalData({status: "OFFLINE", data: typeof addData != 'undefined' ? JSON.parse(addData) : null}))
-    console.log('All offline data dispatched.')
+    this.mCurrentData.student = student
+    const schedule = this.ReadCachedJson<BARSSchedule>(STORAGE_KEYS.SCHEDULE)
+    Store.dispatch(updateSchedule(schedule && Array.isArray(schedule.days)
+      ? {status: 'OFFLINE', data: normalizeSavedSchedule(schedule)}
+      : {status: 'FAILED', data: null}))
+    Store.dispatch(updateMarkTable({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.MARKS)}))
+    Store.dispatch(updateMail({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.MAIL)}))
+    Store.dispatch(updateSkippedClasses({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.SKIPPED_CLASSES)}))
+    Store.dispatch(updateRecordBook({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.RECORD_BOOK)}))
+    Store.dispatch(updateReports({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.REPORTS)}))
+    Store.dispatch(updateTasks({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.TASKS)}))
+    Store.dispatch(updateStipends({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.STIPENDS)}))
+    Store.dispatch(updateOrders({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.ORDERS)}))
+    Store.dispatch(updateBooks({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.BOOKS)}))
+    Store.dispatch(updateQuestionnaires({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.QUESTIONNAIRES)}))
+    Store.dispatch(updateAdditionalData({status: 'OFFLINE', data: this.ReadCachedJson(STORAGE_KEYS.ADDITIONAL_DATA)}))
+    this.SetLoginState('LOGGED_IN')
   }
 
   public get CurrentData(){

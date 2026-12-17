@@ -1,4 +1,5 @@
 import {loadingProgressService} from '../src/Loading/LoadingProgressService';
+import NetInfo from '@react-native-community/netinfo';
 
 const mockDispatch = jest.fn();
 let mockState: Record<string, {status: 'LOADING' | 'LOADED' | 'OFFLINE' | 'FAILED'}>;
@@ -89,6 +90,81 @@ describe('BARS core and background loading', () => {
   afterEach(() => {
     consoleLog.mockRestore();
     consoleWarn.mockRestore();
+  });
+
+  describe('automatic sign-in on app startup', () => {
+    const credentials = {login: 'cached-student', password: 'fixture-password'};
+    const student = {id: 'cached-student-id'};
+    const marks = {disciplines: []};
+    const expiredSession = '<form action="/bars_web/"><input name="Account"><input name="Password"></form>';
+    const reply = (text: () => Promise<string>) => ({ok: true, status: 200, text}) as Response;
+    const account = (withStudent = true) => {
+      const bars = new BARS() as InstanceType<typeof import('../src/API/BARS').default>;
+      bars.mStorage.set(STORAGE_KEYS.CREDENTIALS, JSON.stringify(credentials));
+      if (withStudent) {
+        bars.mStorage.set(STORAGE_KEYS.STUDENT_INFO, JSON.stringify(student));
+        bars.mStorage.set(STORAGE_KEYS.MARKS, JSON.stringify(marks));
+      }
+      return bars;
+    };
+
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+    it.each(['headers', 'body'])('opens cached data when session restoration stalls at the %s', async stalledAt => {
+      const headers = deferred<Response>();
+      const body = deferred<string>();
+      const response = reply(() => body.promise);
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockReturnValue(headers.promise);
+      const bars = account();
+      const startup = bars.Init(false);
+      if (stalledAt === 'body') headers.resolve(response);
+      await jest.advanceTimersByTimeAsync(6_500);
+      await startup;
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      expect(bars.LoginState).toBe('LOGGED_IN');
+      expect(bars.CurrentData.student).toEqual(student);
+      expect(mockDispatch).toHaveBeenCalledWith({type: 'marks', payload: {status: 'OFFLINE', data: marks}});
+
+      headers.resolve(response);
+      body.resolve(expiredSession);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(bars.LoginState).toBe('LOGGED_IN');
+    });
+
+    it.each(['password response', 'student page'])('bounds automatic login after session expiry, including the %s', async stalledAt => {
+      const body = deferred<string>();
+      const fetchMock = jest.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(reply(async () => expiredSession))
+        .mockResolvedValueOnce(reply(async () => 'password accepted'))
+        .mockResolvedValue(reply(() => body.promise));
+      const lastRequest = stalledAt === 'student page' ? 3 : 2;
+      if (stalledAt === 'student page') {
+        fetchMock.mockResolvedValueOnce(reply(async () => '<a href="?studentID=cached-student-id">Студент</a>'));
+      }
+      const bars = account();
+      const startup = bars.Init(false);
+      await jest.advanceTimersByTimeAsync(6_500);
+      await startup;
+
+      expect(fetchMock).toHaveBeenCalledTimes(lastRequest + 1);
+      expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST');
+      expect(fetchMock.mock.calls[lastRequest]?.[1]?.signal?.aborted).toBe(true);
+      expect(bars.LoginState).toBe('LOGGED_IN');
+      expect(mockDispatch).toHaveBeenCalledWith({type: 'marks', payload: {status: 'OFFLINE', data: marks}});
+    });
+
+    it('opens sign-in without a cached student even when the network status probe never answers', async () => {
+      const probe = jest.spyOn(NetInfo, 'fetch').mockReturnValue(new Promise(() => {}));
+      jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Network request failed'));
+      const bars = account(false);
+      await bars.Init(false);
+      expect(probe).not.toHaveBeenCalled();
+      expect(bars.LoginState).toBe('NOT_LOGGED_IN');
+    });
   });
 
   it('unlocks navigation after core data while secondary tasks still run', async () => {
